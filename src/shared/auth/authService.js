@@ -65,6 +65,10 @@ export const authService = {
         return 'KitchenApp';
       case 'waiter':
         return 'WaiterApp';
+      case 'rider':
+      case 'delivery':
+      case 'delivery_boy':
+        return 'RiderApp';
       case 'owner':
       case 'manager':
       case 'cashier':

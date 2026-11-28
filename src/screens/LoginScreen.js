@@ -140,7 +140,15 @@ export default function LoginScreen({ navigation, route }) {
         profile.restaurant_name = profile.restaurants.name;
       }
 
-      // Resolve department if not in profiles column directly
+      // Resolve role and department from restaurant staff_metadata (canonical source for staff operational roles)
+      if (staffMeta[userId]?.role) {
+        profile.role = staffMeta[userId].role;
+      } else if (staffMeta[userId]?.department === 'delivery') {
+        profile.role = 'rider';
+      }
+      if (staffMeta[userId]?.full_name) {
+        profile.full_name = staffMeta[userId].full_name;
+      }
       if (!profile.department && staffMeta[userId]?.department) {
         profile.department = staffMeta[userId].department;
       }
@@ -180,6 +188,11 @@ export default function LoginScreen({ navigation, route }) {
         break;
       case 'cashier':
         navigation.replace('CashierApp', { profile });
+        break;
+      case 'rider':
+      case 'delivery':
+      case 'delivery_boy':
+        navigation.replace('RiderApp', { profile });
         break;
       case 'supervisor':
         navigation.replace('SupervisorApp', { profile });

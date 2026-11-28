@@ -1,0 +1,695 @@
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  FlatList,
+  TouchableOpacity,
+  ActivityIndicator,
+  RefreshControl,
+  Platform,
+  Linking,
+  Alert,
+  StatusBar,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { supabase } from '../lib/supabase';
+import { CONFIG } from '../shared/config';
+import { COLORS, FONTS, RADIUS, SHADOWS } from '../lib/theme';
+
+export default function RiderScreen({ navigation, route }) {
+  const profile = route?.params?.profile ?? {};
+  const restaurantId = profile?.restaurant_id || '655080e7-2b99-4dd2-b0ed-0329beaad81d';
+
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [tab, setTab] = useState('active'); // 'active' | 'completed'
+  const [actionLoading, setActionLoading] = useState({});
+
+  const loadOrders = useCallback(async (isPullToRefresh = false) => {
+    if (isPullToRefresh) setRefreshing(true);
+    try {
+      // 1. Fetch recent delivery orders
+      const { data: rawOrders, error } = await supabase
+        .from('orders')
+        .select('id, order_type, status, payment_status, total, takeaway_notes, created_at, order_items(id, menu_item_name, price, quantity)')
+        .eq('restaurant_id', restaurantId)
+        .or('order_type.eq.delivery,takeaway_notes.ilike.%[DELIVERY]%')
+        .order('created_at', { ascending: false })
+        .limit(30);
+
+      if (error) {
+        console.log('[RiderScreen] Fetch error:', error.message);
+        return;
+      }
+
+      // 2. Parse delivery notes & structure
+      const formatted = (rawOrders || []).map(order => {
+        const notes = order.takeaway_notes || '';
+        const customerMatch = notes.match(/CUSTOMER:\s*([^|]+)/i);
+        const phoneMatch = notes.match(/PHONE:\s*([^|]+)/i);
+        const addressMatch = notes.match(/ADDRESS:\s*([^|]+)/i);
+        const gpsMatch = notes.match(/GPS:\s*(-?\d+\.?\d*)\s*,\s*(-?\d+\.?\d*)/);
+
+        const customerLat = gpsMatch ? parseFloat(gpsMatch[1]) : 24.5933;
+        const customerLng = gpsMatch ? parseFloat(gpsMatch[2]) : 73.7050;
+
+        const cleanAddress = addressMatch
+          ? addressMatch[1].trim()
+          : notes.replace(/\[DELIVERY\]\s*/i, '').replace(/\|.*/, '').trim() || 'Customer Address';
+
+        const customerName = customerMatch ? customerMatch[1].trim() : 'Customer';
+        const customerPhone = phoneMatch ? phoneMatch[1].trim() : '';
+        const shortId = order.id ? order.id.slice(0, 6).toUpperCase() : 'ORD';
+
+        return {
+          id: order.id,
+          orderNumber: shortId,
+          createdAt: order.created_at,
+          orderStatus: order.status,
+          paymentStatus: order.payment_status,
+          totalAmount: order.total || 0,
+          customerName,
+          customerPhone,
+          deliveryAddress: cleanAddress,
+          customerLat,
+          customerLng,
+          items: (order.order_items || []).map(it => ({
+            name: it.menu_item_name,
+            quantity: it.quantity,
+            price: it.price,
+          })),
+        };
+      });
+
+      setOrders(formatted);
+    } catch (e) {
+      console.log('[RiderScreen] load error:', e?.message);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [restaurantId]);
+
+  useEffect(() => {
+    loadOrders();
+
+    // Real-time subscription to order status changes
+    const channel = supabase
+      .channel(`rider-delivery-${restaurantId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'orders', filter: `restaurant_id=eq.${restaurantId}` },
+        () => {
+          loadOrders();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [loadOrders, restaurantId]);
+
+  const activeOrders = useMemo(() => {
+    return orders.filter(o => o.orderStatus !== 'completed' && o.orderStatus !== 'cancelled');
+  }, [orders]);
+
+  const completedOrders = useMemo(() => {
+    return orders.filter(o => o.orderStatus === 'completed');
+  }, [orders]);
+
+  const handleUpdateStatus = async (orderId, targetStatus) => {
+    setActionLoading(prev => ({ ...prev, [orderId]: true }));
+    try {
+      if (targetStatus === 'in_transit') {
+        await supabase
+          .from('orders')
+          .update({
+            status: 'served',
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', orderId);
+        await supabase
+          .from('delivery_dispatches')
+          .update({
+            delivery_status: 'in_transit',
+            status: 'in_transit',
+            updated_at: new Date().toISOString(),
+          })
+          .eq('order_id', orderId);
+        Alert.alert('Food Picked Up', 'Order is now out for delivery!');
+      } else if (targetStatus === 'delivered') {
+        await supabase
+          .from('orders')
+          .update({
+            status: 'completed',
+            payment_status: 'paid',
+            completed_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', orderId);
+        await supabase
+          .from('delivery_dispatches')
+          .update({
+            delivery_status: 'delivered',
+            status: 'delivered',
+            updated_at: new Date().toISOString(),
+          })
+          .eq('order_id', orderId);
+        Alert.alert('Delivered', 'Order marked as successfully delivered to customer!');
+      }
+      loadOrders();
+    } catch (err) {
+      Alert.alert('Update Failed', err?.message || 'Could not update status');
+    } finally {
+      setActionLoading(prev => ({ ...prev, [orderId]: false }));
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await AsyncStorage.removeItem('@smartdine_auth_profile');
+      await supabase.auth.signOut();
+      navigation.replace('Login', { skipSplash: true });
+    } catch {
+      navigation.replace('Login', { skipSplash: true });
+    }
+  };
+
+  const renderOrderItem = ({ item }) => {
+    const isOutForDelivery = item.orderStatus === 'served';
+    const isActionLoading = Boolean(actionLoading[item.id]);
+
+    return (
+      <View style={styles.card}>
+        {/* Header */}
+        <View style={styles.cardHeader}>
+          <View style={styles.badgeRow}>
+            <Text style={styles.orderNumber}>#{item.orderNumber}</Text>
+            <View style={[styles.statusPill, isOutForDelivery ? styles.inTransitPill : styles.readyPill]}>
+              <Text style={[styles.statusPillText, isOutForDelivery ? styles.inTransitText : styles.readyText]}>
+                {isOutForDelivery ? 'Out for Delivery' : 'Ready for Pickup'}
+              </Text>
+            </View>
+          </View>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={styles.orderAmount}>₹{item.totalAmount}</Text>
+            <Text style={styles.paymentStatusText}>
+              {item.paymentStatus === 'paid' ? 'Prepaid UPI' : 'Collect Cash'}
+            </Text>
+          </View>
+        </View>
+
+        {/* Customer & Call */}
+        <View style={styles.sectionBox}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.microLabel}>Customer</Text>
+            <Text style={styles.customerName}>{item.customerName}</Text>
+            {item.customerPhone ? <Text style={styles.customerPhone}>{item.customerPhone}</Text> : null}
+          </View>
+          {item.customerPhone ? (
+            <TouchableOpacity
+              style={styles.callButton}
+              onPress={() => Linking.openURL(`tel:${item.customerPhone}`)}
+            >
+              <Ionicons name="call" size={14} color="#fff" style={{ marginRight: 4 }} />
+              <Text style={styles.callButtonText}>Call</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+
+        {/* Address & Navigation */}
+        <View style={styles.sectionBox}>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', marginBottom: 8 }}>
+            <Ionicons name="location-sharp" size={16} color="#059669" style={{ marginRight: 6, marginTop: 2 }} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.microLabel}>Delivery Address</Text>
+              <Text style={styles.addressText}>{item.deliveryAddress}</Text>
+            </View>
+          </View>
+
+          <TouchableOpacity
+            style={styles.navButton}
+            onPress={() => {
+              const dest = item.deliveryAddress ? encodeURIComponent(item.deliveryAddress) : `${item.customerLat},${item.customerLng}`;
+              const url = `https://www.google.com/maps/dir/?api=1&destination=${dest}`;
+              Linking.openURL(url);
+            }}
+          >
+            <Ionicons name="navigate" size={16} color="#4338ca" style={{ marginRight: 6 }} />
+            <Text style={styles.navButtonText}>Open in Google Maps Navigation</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Items Summary */}
+        <View style={styles.itemsBox}>
+          <Text style={styles.microLabel}>Order Items</Text>
+          {item.items.map((it, idx) => (
+            <View key={idx} style={styles.itemRow}>
+              <Text style={styles.itemText}>
+                <Text style={styles.itemQty}>{it.quantity}x </Text>
+                {it.name}
+              </Text>
+              <Text style={styles.itemPrice}>₹{it.price * it.quantity}</Text>
+            </View>
+          ))}
+        </View>
+
+        {/* Action Button */}
+        {tab === 'active' && (
+          <View style={{ marginTop: 8 }}>
+            {!isOutForDelivery ? (
+              <TouchableOpacity
+                style={[styles.actionBtn, styles.pickupBtn]}
+                disabled={isActionLoading}
+                onPress={() => handleUpdateStatus(item.id, 'in_transit')}
+              >
+                {isActionLoading ? (
+                  <ActivityIndicator color="#ffffff" size="small" />
+                ) : (
+                  <>
+                    <MaterialCommunityIcons name="package-variant-closed" size={18} color="#ffffff" style={{ marginRight: 6 }} />
+                    <Text style={styles.actionBtnText}>Pick Up Food from Kitchen</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                style={[styles.actionBtn, styles.deliveredBtn]}
+                disabled={isActionLoading}
+                onPress={() => handleUpdateStatus(item.id, 'delivered')}
+              >
+                {isActionLoading ? (
+                  <ActivityIndicator color="#ffffff" size="small" />
+                ) : (
+                  <>
+                    <Ionicons name="checkmark-circle" size={18} color="#ffffff" style={{ marginRight: 6 }} />
+                    <Text style={styles.actionBtnText}>Confirm Delivered to Customer</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+      </View>
+    );
+  };
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
+
+      {/* Header (Clean Light Theme) */}
+      <View style={styles.header}>
+        <View style={styles.headerLeft}>
+          <View style={styles.avatarBox}>
+            <MaterialCommunityIcons name="motorbike" size={24} color="#059669" />
+          </View>
+          <View>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <Text style={styles.headerTitle}>{profile?.full_name || 'In-House Rider'}</Text>
+              <View style={styles.dutyPill}>
+                <View style={styles.dutyDot} />
+                <Text style={styles.dutyText}>On Duty</Text>
+              </View>
+            </View>
+            <Text style={styles.headerSubtitle}>Hyperlocal Delivery Fleet</Text>
+          </View>
+        </View>
+
+        <TouchableOpacity style={styles.logoutBtn} onPress={handleSignOut}>
+          <Ionicons name="log-out-outline" size={20} color="#64748b" />
+        </TouchableOpacity>
+      </View>
+
+      {/* Tab Switcher */}
+      <View style={styles.tabContainer}>
+        <TouchableOpacity
+          style={[styles.tabBtn, tab === 'active' && styles.tabBtnActive]}
+          onPress={() => setTab('active')}
+        >
+          <Text style={[styles.tabText, tab === 'active' && styles.tabTextActive]}>
+            Active Deliveries ({activeOrders.length})
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.tabBtn, tab === 'completed' && styles.tabBtnActive]}
+          onPress={() => setTab('completed')}
+        >
+          <Text style={[styles.tabText, tab === 'completed' && styles.tabTextActive]}>
+            Delivered ({completedOrders.length})
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* List */}
+      {loading ? (
+        <View style={styles.centerBox}>
+          <ActivityIndicator color="#059669" size="large" />
+          <Text style={styles.loadingText}>Syncing deliveries...</Text>
+        </View>
+      ) : (
+        <FlatList
+          data={tab === 'active' ? activeOrders : completedOrders}
+          keyExtractor={item => item.id}
+          renderItem={renderOrderItem}
+          contentContainerStyle={styles.listContent}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => loadOrders(true)}
+              tintColor="#059669"
+            />
+          }
+          ListEmptyComponent={
+            <View style={styles.emptyBox}>
+              <MaterialCommunityIcons name="package-variant" size={48} color="#cbd5e1" style={{ marginBottom: 12 }} />
+              <Text style={styles.emptyTitle}>
+                {tab === 'active' ? 'No Active Deliveries Right Now' : 'No Delivered History Yet'}
+              </Text>
+              <Text style={styles.emptySubtitle}>
+                {tab === 'active'
+                  ? 'Orders assigned by kitchen will appear here automatically.'
+                  : 'Delivered orders will be archived here.'}
+              </Text>
+            </View>
+          }
+        />
+      )}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#f1f5f9',
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e2e8f0',
+    backgroundColor: '#ffffff',
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  avatarBox: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: '#d1fae5',
+    borderWidth: 1,
+    borderColor: '#a7f3d0',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  headerTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#1e293b',
+    marginRight: 8,
+  },
+  dutyPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#d1fae5',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 12,
+  },
+  dutyDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#059669',
+    marginRight: 4,
+  },
+  dutyText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#065f46',
+    textTransform: 'uppercase',
+  },
+  headerSubtitle: {
+    fontSize: 11,
+    color: '#64748b',
+    marginTop: 2,
+  },
+  logoutBtn: {
+    padding: 8,
+    borderRadius: 10,
+    backgroundColor: '#f1f5f9',
+  },
+  tabContainer: {
+    flexDirection: 'row',
+    margin: 14,
+    backgroundColor: '#e2e8f0',
+    borderRadius: 14,
+    padding: 4,
+  },
+  tabBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderRadius: 10,
+  },
+  tabBtnActive: {
+    backgroundColor: '#ffffff',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  tabText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#64748b',
+  },
+  tabTextActive: {
+    color: '#059669',
+    fontWeight: '700',
+  },
+  listContent: {
+    paddingHorizontal: 14,
+    paddingBottom: 24,
+  },
+  card: {
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    padding: 14,
+    marginBottom: 14,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderBottomWidth: 1,
+    borderBottomColor: '#f1f5f9',
+    paddingBottom: 10,
+    marginBottom: 10,
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  orderNumber: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#047857',
+    backgroundColor: '#d1fae5',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  statusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  readyPill: {
+    backgroundColor: '#d1fae5',
+  },
+  inTransitPill: {
+    backgroundColor: '#fef3c7',
+  },
+  statusPillText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  readyText: {
+    color: '#065f46',
+  },
+  inTransitText: {
+    color: '#92400e',
+  },
+  orderAmount: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#1e293b',
+  },
+  paymentStatusText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#059669',
+    textTransform: 'uppercase',
+  },
+  sectionBox: {
+    backgroundColor: '#f8fafc',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#f1f5f9',
+    padding: 10,
+    marginBottom: 8,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  microLabel: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: '#94a3b8',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 2,
+  },
+  customerName: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#1e293b',
+  },
+  customerPhone: {
+    fontSize: 12,
+    color: '#64748b',
+    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+    marginTop: 2,
+  },
+  callButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#059669',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  callButtonText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  addressText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#334155',
+    lineHeight: 16,
+  },
+  navButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#e0e7ff',
+    borderWidth: 1,
+    borderColor: '#c7d2fe',
+    borderRadius: 10,
+    paddingVertical: 8,
+    marginTop: 4,
+  },
+  navButtonText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#4338ca',
+  },
+  itemsBox: {
+    backgroundColor: '#f8fafc',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#f1f5f9',
+    padding: 10,
+    marginBottom: 10,
+  },
+  itemRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 4,
+  },
+  itemText: {
+    fontSize: 12,
+    color: '#475569',
+  },
+  itemQty: {
+    fontWeight: '700',
+    color: '#059669',
+  },
+  itemPrice: {
+    fontSize: 11,
+    color: '#64748b',
+  },
+  actionBtn: {
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+  },
+  pickupBtn: {
+    backgroundColor: '#f59e0b',
+  },
+  deliveredBtn: {
+    backgroundColor: '#059669',
+  },
+  actionBtnText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#ffffff',
+    textTransform: 'uppercase',
+  },
+  centerBox: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 60,
+  },
+  loadingText: {
+    color: '#64748b',
+    fontSize: 12,
+    marginTop: 10,
+  },
+  emptyBox: {
+    paddingVertical: 60,
+    alignItems: 'center',
+    paddingHorizontal: 20,
+  },
+  emptyTitle: {
+    color: '#334155',
+    fontSize: 15,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  emptySubtitle: {
+    color: '#94a3b8',
+    fontSize: 12,
+    textAlign: 'center',
+    marginTop: 6,
+    lineHeight: 18,
+  },
+});

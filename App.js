@@ -27,6 +27,7 @@ import SubscriptionScreen from './src/screens/SubscriptionScreen';
 import PaymentHistoryScreen from './src/screens/PaymentHistoryScreen';
 import AttendanceMobileScreen from './src/screens/AttendanceMobileScreen';
 import OwnerWebScreen from './src/screens/OwnerWebScreen';
+import RiderScreen from './src/screens/RiderScreen';
 import { getAssignedTableIdsForWaiter } from './src/lib/tableAssignments';
 
 // Lock font scaling app-wide to prevent zoom and distortion
@@ -160,14 +161,23 @@ export default function App() {
             try {
               const { data: { user } } = await supabase.auth.getUser();
               if (user) {
-                const { data: p } = await supabase.from('profiles').select('role').eq('id', user.id).maybeSingle();
-                if (p?.role === 'waiter') {
+                const { data: p } = await supabase.from('profiles').select('role, restaurant_id').eq('id', user.id).maybeSingle();
+                let effectiveRole = p?.role;
+                if (p?.restaurant_id) {
+                  const { data: r } = await supabase.from('restaurants').select('settings').eq('id', p.restaurant_id).maybeSingle();
+                  const sMeta = r?.settings?.staff_metadata?.[user.id];
+                  if (sMeta?.role) effectiveRole = sMeta.role;
+                }
+                if (effectiveRole === 'rider' || effectiveRole === 'delivery' || effectiveRole === 'delivery_boy') {
+                  navigationRef.navigate('RiderApp');
+                  return;
+                } else if (effectiveRole === 'waiter') {
                   navigationRef.navigate('WaiterApp');
                   return;
-                } else if (p?.role === 'kitchen') {
+                } else if (effectiveRole === 'kitchen') {
                   navigationRef.navigate('KitchenApp');
                   return;
-                } else if (p?.role === 'owner' || p?.role === 'manager' || p?.role === 'cashier') {
+                } else if (effectiveRole === 'owner' || effectiveRole === 'manager' || effectiveRole === 'cashier') {
                   navigationRef.navigate('OwnerWebApp');
                   return;
                 }
@@ -369,6 +379,7 @@ export default function App() {
 
           {/* Cashier Portal */}
           <Stack.Screen name="CashierApp" component={CashierTabNavigator} />
+          <Stack.Screen name="RiderApp" component={RiderScreen} />
 
           {/* Super Admin Portal */}
           <Stack.Screen name="SuperAdmin" component={SuperAdminScreen} />
