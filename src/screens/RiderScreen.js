@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -17,8 +17,27 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../lib/supabase';
 import { CONFIG } from '../shared/config';
-import { COLORS, FONTS, RADIUS, SHADOWS } from '../lib/theme';
-import { getAuthoritativeOrderTotal, getOrderDeliveryFee } from '../lib/orderUtils';
+import {
+  getAuthoritativeOrderTotal,
+  getOrderDeliveryFee,
+  getOrderDispatchStatus,
+  withUpdatedDispatchStatusNote,
+} from '../lib/orderUtils';
+
+const RIDER_PROGRESS_STAGES = [
+  { key: 'picked_up', label: 'Pick Up', activeColor: '#d97706' },
+  { key: 'in_transit', label: 'On The Way', activeColor: '#2563eb' },
+  { key: 'arrived', label: 'At Location', activeColor: '#7c3aed' },
+  { key: 'delivered', label: 'Delivered', activeColor: '#059669' },
+];
+
+const DISPATCH_STAGE_META = {
+  assigned: { rank: 0, badge: 'Ready for Pickup', bg: '#d1fae5', border: '#a7f3d0', text: '#065f46' },
+  picked_up: { rank: 1, badge: 'Food Picked Up', bg: '#dbeafe', border: '#bfdbfe', text: '#1d4ed8' },
+  in_transit: { rank: 2, badge: 'Out for Delivery', bg: '#fef3c7', border: '#fde68a', text: '#92400e' },
+  arrived: { rank: 3, badge: 'At Customer Location', bg: '#dcfce7', border: '#86efac', text: '#15803d' },
+  delivered: { rank: 4, badge: 'Delivered', bg: '#d1fae5', border: '#a7f3d0', text: '#065f46' },
+};
 
 function formatRiderAmount(amount) {
   const num = Number(amount || 0);
@@ -62,14 +81,35 @@ function getFormattedRiderOrderId(order) {
 }
 
 export default function RiderScreen({ navigation, route }) {
-  const profile = route?.params?.profile ?? {};
-  const restaurantId = profile?.restaurant_id || '655080e7-2b99-4dd2-b0ed-0329beaad81d';
-
+  // 1. useState
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState('active'); // 'active' | 'completed'
   const [actionLoading, setActionLoading] = useState({});
+  const [toastMsg, setToastMsg] = useState(null);
+
+  // 2. useRef
+  const isMountedRef = useRef(true);
+  const toastTimerRef = useRef(null);
+
+  // 3. useMemo
+  const activeOrders = useMemo(() => {
+    return orders.filter(o => o.orderStatus !== 'completed' && o.orderStatus !== 'cancelled' && o.dispatchStatus !== 'delivered');
+  }, [orders]);
+
+  const completedOrders = useMemo(() => {
+    return orders.filter(o => o.orderStatus === 'completed' || o.dispatchStatus === 'delivered');
+  }, [orders]);
+
+  // 4. useCallback
+  const showToast = useCallback((message) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToastMsg(message);
+    toastTimerRef.current = setTimeout(() => {
+      if (isMountedRef.current) setToastMsg(null);
+    }, 3500);
+  }, []);
 
   const loadOrders = useCallback(async (isPullToRefresh = false) => {
     if (isPullToRefresh) setRefreshing(true);
@@ -77,7 +117,7 @@ export default function RiderScreen({ navigation, route }) {
       // 1. Fetch recent delivery orders (include grand_total and breakdown so delivery fee is always reflected)
       const { data: rawOrders, error } = await supabase
         .from('orders')
-        .select('id, order_type, table_name, status, payment_status, payment_method, subtotal, gst, tax_total, service_charge, discount_total, total, grand_total, takeaway_notes, special_instructions, created_at, order_items(id, menu_item_name, price, quantity)')
+        .select('id, order_type, table_name, status, payment_status, payment_method, subtotal, gst, tax_total, service_charge, discount_total, total, grand_total, takeaway_notes, special_instructions, created_at, updated_at, order_items(id, menu_item_name, price, quantity)')
         .eq('restaurant_id', restaurantId)
         .or('order_type.eq.delivery,takeaway_notes.ilike.%[DELIVERY]%')
         .order('created_at', { ascending: false })
@@ -108,9 +148,9 @@ export default function RiderScreen({ navigation, route }) {
         const formattedOrderId = getFormattedRiderOrderId(order);
         const deliveryFee = getOrderDeliveryFee(order);
         const totalAmount = getAuthoritativeOrderTotal(order);
-        const isExplicitOnline = /PAYMENT:\s*(ONLINE|UPI|PREPAID)/i.test(notes) ||
-          order.payment_method === 'upi' ||
-          order.payment_method === 'online' ||
+        const dispatchStatus = getOrderDispatchStatus(order);
+        const isExplicitOnline = /PAYMENT:\s*(ONLINE|UPI|PREPAID|RAZORPAY)/i.test(notes) ||
+          ['upi', 'online', 'razorpay', 'card'].includes(String(order.payment_method || '').toLowerCase()) ||
           order.payment_status === 'customer_marked_paid';
         const isCod = !isExplicitOnline && (
           /PAYMENT:\s*COD/i.test(notes) ||
@@ -124,8 +164,11 @@ export default function RiderScreen({ navigation, route }) {
           id: order.id,
           orderNumber: formattedOrderId,
           createdAt: order.created_at,
+          updatedAt: order.updated_at,
           orderStatus: order.status,
+          dispatchStatus,
           paymentStatus: order.payment_status,
+          paymentMethod: order.payment_method || null,
           isCod,
           deliveryFee,
           totalAmount,
@@ -143,106 +186,140 @@ export default function RiderScreen({ navigation, route }) {
         };
       });
 
-      setOrders(formatted);
+      if (isMountedRef.current) {
+        setOrders(formatted);
+      }
     } catch (e) {
       console.log('[RiderScreen] load error:', e?.message);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [restaurantId]);
 
-  useEffect(() => {
-    loadOrders();
-
-    // Real-time subscription to order status changes
-    const channel = supabase
-      .channel(`rider-delivery-${restaurantId}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'orders', filter: `restaurant_id=eq.${restaurantId}` },
-        () => {
-          loadOrders();
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [loadOrders, restaurantId]);
-
-  const activeOrders = useMemo(() => {
-    return orders.filter(o => o.orderStatus !== 'completed' && o.orderStatus !== 'cancelled');
-  }, [orders]);
-
-  const completedOrders = useMemo(() => {
-    return orders.filter(o => o.orderStatus === 'completed');
-  }, [orders]);
-
-  const handleUpdateStatus = async (orderId, targetStatus) => {
+  const handleUpdateStatus = useCallback(async (orderId, targetStatus) => {
     setActionLoading(prev => ({ ...prev, [orderId]: true }));
+    const targetOrder = orders.find(o => o.id === orderId);
+    const now = new Date().toISOString();
+    const riderName = profile?.full_name || 'In-House Rider';
+    const existingNotes = targetOrder?.rawTakeawayNotes || '';
+
+    const syncServerDeliveryStatus = (statusVal) => {
+      try {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
+        fetch(`${CONFIG.API_BASE_URL}/api/delivery/status`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderId, status: statusVal, riderName }),
+          ...(controller ? { signal: controller.signal } : {}),
+        })
+          .catch(() => {})
+          .finally(() => { if (timer) clearTimeout(timer); });
+      } catch {}
+    };
+
     try {
+      let nextNotes = withUpdatedDispatchStatusNote(existingNotes, targetStatus);
+      let orderUpdatePayload = {
+        takeaway_notes: nextNotes,
+        updated_at: now,
+      };
+      let nextOrderStatus = targetOrder?.orderStatus;
+      let nextPaymentStatus = targetOrder?.paymentStatus;
+
       if (targetStatus === 'in_transit') {
-        await supabase
-          .from('orders')
-          .update({
-            status: 'served',
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', orderId);
-        await supabase
-          .from('delivery_dispatches')
-          .update({
-            delivery_status: 'in_transit',
-            status: 'in_transit',
-            updated_at: new Date().toISOString(),
-          })
-          .eq('order_id', orderId);
-        Alert.alert('Food Picked Up', 'Order is now out for delivery!');
-      } else if (targetStatus === 'delivered') {
-        const targetOrder = orders.find(o => o.id === orderId);
-        const now = new Date().toISOString();
-        const existingNotes = targetOrder?.rawTakeawayNotes || '';
-        const isCod = Boolean(targetOrder?.isCod);
-        const riderName = profile?.full_name || 'In-House Rider';
-        let nextNotes = existingNotes;
-        if (isCod && !existingNotes.includes('CASH_COLLECTED_BY:')) {
-          nextNotes = existingNotes
-            ? `${existingNotes} | PAYMENT_METHOD: Cash | CASH_COLLECTED_BY: ${riderName}`
-            : `PAYMENT_METHOD: Cash | CASH_COLLECTED_BY: ${riderName}`;
+        nextOrderStatus = 'served';
+        orderUpdatePayload.status = 'served';
+      } else if (targetStatus === 'arrived') {
+        if (!nextNotes.includes('TRANSIT:') && targetOrder?.updatedAt) {
+          const departMs = new Date(targetOrder.updatedAt).getTime();
+          if (Number.isFinite(departMs)) {
+            const mins = Math.max(1, Math.round((Date.now() - departMs) / 60000));
+            nextNotes = `${nextNotes} | TRANSIT: ${mins} mins`;
+            orderUpdatePayload.takeaway_notes = nextNotes;
+          }
         }
-        await supabase
-          .from('orders')
-          .update({
-            status: 'completed',
-            payment_status: 'paid',
-            payment_method: isCod ? 'cash' : 'online',
-            ...(isCod ? { takeaway_notes: nextNotes } : {}),
-            completed_at: now,
-            paid_at: now,
-            updated_at: now,
-          })
-          .eq('id', orderId);
-        await supabase
-          .from('delivery_dispatches')
-          .update({
-            delivery_status: 'delivered',
-            status: 'delivered',
-            updated_at: now,
-          })
-          .eq('order_id', orderId);
+      } else if (targetStatus === 'delivered') {
+        const isCod = Boolean(targetOrder?.isCod);
+        if (isCod) {
+          nextNotes = (!nextNotes.includes('CASH_COLLECTED_BY:'))
+            ? `${nextNotes} | PAYMENT_METHOD: Cash | CASH_COLLECTED_BY: ${riderName}`
+            : nextNotes;
+          nextPaymentStatus = 'paid';
+          orderUpdatePayload.payment_status = 'paid';
+          orderUpdatePayload.payment_method = 'cash';
+          orderUpdatePayload.paid_at = now;
+        } else {
+          nextPaymentStatus = targetOrder?.paymentStatus === 'customer_marked_paid' ? 'customer_marked_paid' : 'paid';
+          orderUpdatePayload.payment_status = nextPaymentStatus;
+          orderUpdatePayload.payment_method = targetOrder?.paymentMethod || 'upi';
+          if (nextPaymentStatus === 'paid') orderUpdatePayload.paid_at = now;
+        }
+        nextOrderStatus = 'completed';
+        orderUpdatePayload = {
+          ...orderUpdatePayload,
+          status: 'completed',
+          takeaway_notes: nextNotes,
+          completed_at: now,
+        };
+      }
+
+      // Optimistic local state update for responsive UI
+      setOrders(prev => prev.map(o => o.id === orderId ? {
+        ...o,
+        dispatchStatus: targetStatus,
+        orderStatus: nextOrderStatus ?? o.orderStatus,
+        paymentStatus: nextPaymentStatus ?? o.paymentStatus,
+        rawTakeawayNotes: nextNotes,
+        updatedAt: now,
+      } : o));
+
+      const { error: updateErr } = await supabase
+        .from('orders')
+        .update(orderUpdatePayload)
+        .eq('id', orderId);
+
+      if (updateErr) {
+        throw updateErr;
+      }
+
+      if (targetStatus === 'in_transit' || targetStatus === 'delivered') {
+        try {
+          const batchPayload = targetStatus === 'in_transit'
+            ? { status: 'served', served_at: now, served_by: riderName, updated_at: now }
+            : { status: 'completed', completed_at: now, updated_at: now };
+          await supabase.from('order_batches').update(batchPayload).eq('order_id', orderId);
+        } catch {}
+      }
+
+      // Trigger server broadcast, KDS/Customer tracking sync, and WhatsApp notification
+      syncServerDeliveryStatus(targetStatus);
+
+      if (targetStatus === 'picked_up') {
+        showToast('Food picked up from kitchen. Tap Start Delivery when you depart.');
+      } else if (targetStatus === 'in_transit') {
+        showToast('Out for delivery! Customer can now track your ride.');
+      } else if (targetStatus === 'arrived') {
+        showToast('Marked arrived at customer location!');
+      } else if (targetStatus === 'delivered') {
         Alert.alert('Delivered', 'Order marked as successfully delivered to customer!');
       }
+
       loadOrders();
     } catch (err) {
+      loadOrders();
       Alert.alert('Update Failed', err?.message || 'Could not update status');
     } finally {
-      setActionLoading(prev => ({ ...prev, [orderId]: false }));
+      if (isMountedRef.current) {
+        setActionLoading(prev => ({ ...prev, [orderId]: false }));
+      }
     }
-  };
+  }, [orders, profile?.full_name, loadOrders, showToast]);
 
-  const handleSignOut = async () => {
+  const handleSignOut = useCallback(async () => {
     try {
       await AsyncStorage.removeItem('@smartdine_auth_profile');
       await AsyncStorage.removeItem('@cleverops_rider_profile');
@@ -259,11 +336,72 @@ export default function RiderScreen({ navigation, route }) {
         navigation.replace('Login', { skipSplash: true });
       }
     }
-  };
+  }, [navigation]);
+
+  // 5. useEffect
+  useEffect(() => {
+    isMountedRef.current = true;
+    loadOrders();
+
+    // Real-time subscription to order status changes
+    const channel = supabase
+      .channel(`rider-delivery-${restaurantId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'orders', filter: `restaurant_id=eq.${restaurantId}` },
+        () => {
+          loadOrders();
+        }
+      )
+      .subscribe();
+
+    // Lightweight background sync fallback when mobile radio switches networks
+    const pollInterval = setInterval(() => {
+      loadOrders(false);
+    }, 15000);
+
+    return () => {
+      isMountedRef.current = false;
+      clearInterval(pollInterval);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      supabase.removeChannel(channel);
+    };
+  }, [loadOrders, restaurantId]);
 
   const renderOrderItem = ({ item }) => {
-    const isOutForDelivery = item.orderStatus === 'served';
+    const dispatchStatus = item.dispatchStatus || getOrderDispatchStatus({
+      status: item.orderStatus,
+      takeaway_notes: item.rawTakeawayNotes,
+    });
+    const stageMeta = DISPATCH_STAGE_META[dispatchStatus] || DISPATCH_STAGE_META.assigned;
     const isActionLoading = Boolean(actionLoading[item.id]);
+    const deliverLabel = item.paymentStatus === 'paid' || !item.isCod
+      ? 'Confirm Delivered to Customer'
+      : `Collect ₹${formatRiderAmount(item.totalAmount)} Cash & Deliver`;
+
+    const primaryStageButton =
+      dispatchStatus === 'assigned'
+        ? {
+            nextStatus: 'picked_up',
+            label: 'Pick Up Food from Kitchen',
+            bgStyle: styles.pickupBtn,
+            icon: <MaterialCommunityIcons name="package-variant-closed" size={18} color="#ffffff" style={{ marginRight: 6 }} />,
+          }
+        : dispatchStatus === 'picked_up'
+        ? {
+            nextStatus: 'in_transit',
+            label: 'Start Delivery',
+            bgStyle: styles.transitBtn,
+            icon: <Ionicons name="navigate" size={18} color="#ffffff" style={{ marginRight: 6 }} />,
+          }
+        : dispatchStatus === 'in_transit'
+        ? {
+            nextStatus: 'arrived',
+            label: 'Reached Customer Location',
+            bgStyle: styles.arrivedBtn,
+            icon: <Ionicons name="location" size={18} color="#ffffff" style={{ marginRight: 6 }} />,
+          }
+        : null;
 
     return (
       <View style={styles.card}>
@@ -271,9 +409,9 @@ export default function RiderScreen({ navigation, route }) {
         <View style={styles.cardHeader}>
           <View style={styles.badgeRow}>
             <Text style={styles.orderNumber}>#{item.orderNumber}</Text>
-            <View style={[styles.statusPill, isOutForDelivery ? styles.inTransitPill : styles.readyPill]}>
-              <Text style={[styles.statusPillText, isOutForDelivery ? styles.inTransitText : styles.readyText]}>
-                {isOutForDelivery ? 'Out for Delivery' : 'Ready for Pickup'}
+            <View style={[styles.statusPill, { backgroundColor: stageMeta.bg, borderColor: stageMeta.border, borderWidth: 1 }]}>
+              <Text style={[styles.statusPillText, { color: stageMeta.text }]}>
+                {stageMeta.badge}
               </Text>
             </View>
           </View>
@@ -288,6 +426,32 @@ export default function RiderScreen({ navigation, route }) {
             </Text>
           </View>
         </View>
+
+        {/* 4-Stage Visual Progress Strip (Active Deliveries) */}
+        {tab === 'active' && (
+          <View style={styles.progressBarRow}>
+            {RIDER_PROGRESS_STAGES.map((stage, idx) => {
+              const isCompleted = stageMeta.rank > idx;
+              const isCurrent = stageMeta.rank === idx;
+              const barColor = isCompleted ? '#059669' : isCurrent ? stage.activeColor : '#e2e8f0';
+              const textColor = isCompleted ? '#047857' : isCurrent ? stage.activeColor : '#94a3b8';
+              return (
+                <View key={stage.key} style={styles.progressStageCol}>
+                  <View style={[styles.progressStageTrack, { backgroundColor: barColor }]} />
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.progressStageLabel,
+                      { color: textColor, fontWeight: isCompleted || isCurrent ? '700' : '500' },
+                    ]}
+                  >
+                    {stage.label}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        )}
 
         {/* Customer & Call */}
         <View style={styles.sectionBox}>
@@ -371,44 +535,50 @@ export default function RiderScreen({ navigation, route }) {
           })()}
         </View>
 
-        {/* Action Button */}
+        {/* Action Buttons */}
         {tab === 'active' && (
-          <View style={{ marginTop: 8 }}>
-            {!isOutForDelivery ? (
+          <View style={styles.actionsStack}>
+            {primaryStageButton && (
               <TouchableOpacity
-                style={[styles.actionBtn, styles.pickupBtn]}
+                style={[styles.actionBtn, primaryStageButton.bgStyle]}
                 disabled={isActionLoading}
-                onPress={() => handleUpdateStatus(item.id, 'in_transit')}
+                onPress={() => handleUpdateStatus(item.id, primaryStageButton.nextStatus)}
               >
                 {isActionLoading ? (
                   <ActivityIndicator color="#ffffff" size="small" />
                 ) : (
                   <>
-                    <MaterialCommunityIcons name="package-variant-closed" size={18} color="#ffffff" style={{ marginRight: 6 }} />
-                    <Text style={styles.actionBtnText}>Pick Up Food from Kitchen</Text>
-                  </>
-                )}
-              </TouchableOpacity>
-            ) : (
-              <TouchableOpacity
-                style={[styles.actionBtn, styles.deliveredBtn]}
-                disabled={isActionLoading}
-                onPress={() => handleUpdateStatus(item.id, 'delivered')}
-              >
-                {isActionLoading ? (
-                  <ActivityIndicator color="#ffffff" size="small" />
-                ) : (
-                  <>
-                    <Ionicons name="checkmark-circle" size={18} color="#ffffff" style={{ marginRight: 6 }} />
-                    <Text style={styles.actionBtnText}>
-                      {item.paymentStatus === 'paid' || !item.isCod
-                        ? 'Confirm Delivered to Customer'
-                        : `Collect ₹${formatRiderAmount(item.totalAmount)} Cash & Deliver`}
-                    </Text>
+                    {primaryStageButton.icon}
+                    <Text style={styles.actionBtnText}>{primaryStageButton.label}</Text>
                   </>
                 )}
               </TouchableOpacity>
             )}
+
+            <TouchableOpacity
+              style={[
+                styles.actionBtn,
+                primaryStageButton ? styles.quickDeliveredBtn : styles.deliveredBtn,
+              ]}
+              disabled={isActionLoading}
+              onPress={() => handleUpdateStatus(item.id, 'delivered')}
+            >
+              {isActionLoading && !primaryStageButton ? (
+                <ActivityIndicator color="#ffffff" size="small" />
+              ) : (
+                <>
+                  <Ionicons
+                    name="checkmark-circle"
+                    size={18}
+                    color={primaryStageButton ? '#047857' : '#ffffff'}
+                    style={{ marginRight: 6 }}
+                  />
+                  <Text style={primaryStageButton ? styles.quickDeliveredBtnText : styles.actionBtnText}>
+                    {deliverLabel}
+                  </Text>
+                </>
+              )}
+            </TouchableOpacity>
           </View>
         )}
       </View>
@@ -437,10 +607,27 @@ export default function RiderScreen({ navigation, route }) {
           </View>
         </View>
 
-        <TouchableOpacity style={styles.logoutBtn} onPress={handleSignOut}>
-          <Ionicons name="log-out-outline" size={20} color="#64748b" />
-        </TouchableOpacity>
+        <View style={styles.headerActions}>
+          <TouchableOpacity
+            style={styles.headerIconBtn}
+            onPress={() => loadOrders(true)}
+            disabled={refreshing}
+          >
+            <Ionicons name="refresh" size={19} color={refreshing ? '#059669' : '#64748b'} />
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.logoutBtn} onPress={handleSignOut}>
+            <Ionicons name="log-out-outline" size={20} color="#64748b" />
+          </TouchableOpacity>
+        </View>
       </View>
+
+      {/* Non-blocking Status Toast */}
+      {toastMsg ? (
+        <View style={styles.toastBanner}>
+          <Ionicons name="checkmark-circle" size={16} color="#059669" style={{ marginRight: 8 }} />
+          <Text style={styles.toastText}>{toastMsg}</Text>
+        </View>
+      ) : null}
 
       {/* Tab Switcher */}
       <View style={styles.tabContainer}>
@@ -563,10 +750,38 @@ const styles = StyleSheet.create({
     color: '#64748b',
     marginTop: 2,
   },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  headerIconBtn: {
+    padding: 8,
+    borderRadius: 10,
+    backgroundColor: '#f1f5f9',
+  },
   logoutBtn: {
     padding: 8,
     borderRadius: 10,
     backgroundColor: '#f1f5f9',
+  },
+  toastBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 14,
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: '#ecfdf5',
+    borderWidth: 1,
+    borderColor: '#a7f3d0',
+  },
+  toastText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#065f46',
   },
   tabContainer: {
     flexDirection: 'row',
@@ -625,9 +840,12 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   badgeRow: {
+    flex: 1,
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
+    marginRight: 8,
   },
   orderNumber: {
     fontSize: 14,
@@ -643,21 +861,9 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 8,
   },
-  readyPill: {
-    backgroundColor: '#d1fae5',
-  },
-  inTransitPill: {
-    backgroundColor: '#fef3c7',
-  },
   statusPillText: {
     fontSize: 10,
     fontWeight: '700',
-  },
-  readyText: {
-    color: '#065f46',
-  },
-  inTransitText: {
-    color: '#92400e',
   },
   orderAmount: {
     fontSize: 15,
@@ -669,6 +875,25 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#059669',
     textTransform: 'uppercase',
+  },
+  progressBarRow: {
+    flexDirection: 'row',
+    gap: 6,
+    marginBottom: 10,
+  },
+  progressStageCol: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  progressStageTrack: {
+    height: 4,
+    width: '100%',
+    borderRadius: 4,
+    marginBottom: 4,
+  },
+  progressStageLabel: {
+    fontSize: 9,
+    textAlign: 'center',
   },
   sectionBox: {
     backgroundColor: '#f8fafc',
@@ -768,6 +993,10 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#64748b',
   },
+  actionsStack: {
+    marginTop: 8,
+    gap: 8,
+  },
   actionBtn: {
     borderRadius: 12,
     paddingVertical: 12,
@@ -778,13 +1007,30 @@ const styles = StyleSheet.create({
   pickupBtn: {
     backgroundColor: '#f59e0b',
   },
+  transitBtn: {
+    backgroundColor: '#2563eb',
+  },
+  arrivedBtn: {
+    backgroundColor: '#7c3aed',
+  },
   deliveredBtn: {
     backgroundColor: '#059669',
+  },
+  quickDeliveredBtn: {
+    backgroundColor: '#ecfdf5',
+    borderWidth: 1,
+    borderColor: '#a7f3d0',
   },
   actionBtnText: {
     fontSize: 13,
     fontWeight: '800',
     color: '#ffffff',
+    textTransform: 'uppercase',
+  },
+  quickDeliveredBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#047857',
     textTransform: 'uppercase',
   },
   centerBox: {

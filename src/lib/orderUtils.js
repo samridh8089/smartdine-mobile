@@ -257,3 +257,42 @@ export function getAuthoritativeOrderTotal(order) {
 
   return parseFloat(Number(val || 0).toFixed(2));
 }
+
+const DISPATCH_STATUS_RANK = {
+  draft: 0,
+  searching: 0,
+  assigned: 1,
+  picked_up: 2,
+  in_transit: 3,
+  arrived: 4,
+  delivered: 5,
+};
+
+export function getOrderDispatchStatus(order) {
+  if (!order) return 'assigned';
+  if (order.status === 'completed' || order.status === 'delivered') return 'delivered';
+  if (order.status === 'cancelled') return 'cancelled';
+
+  const notes = String(order.takeaway_notes || '');
+  const match = notes.match(/DISPATCH_STATUS:\s*(assigned|picked_up|in_transit|arrived|delivered)/i);
+  let best = match ? match[1].toLowerCase() : 'assigned';
+
+  if (/TRANSIT:\s*\d+/i.test(notes) && (DISPATCH_STATUS_RANK[best] || 0) < DISPATCH_STATUS_RANK.arrived) {
+    best = 'arrived';
+  }
+  if (order.status === 'served' && (DISPATCH_STATUS_RANK[best] || 0) < DISPATCH_STATUS_RANK.in_transit) {
+    best = 'in_transit';
+  }
+  return best;
+}
+
+export function withUpdatedDispatchStatusNote(notes = '', nextStatus) {
+  const cleaned = String(notes || '')
+    .split('|')
+    .map(part => part.trim())
+    .filter(part => part && !/^DISPATCH_STATUS:\s*/i.test(part));
+  if (nextStatus) {
+    cleaned.push(`DISPATCH_STATUS: ${nextStatus}`);
+  }
+  return cleaned.join(' | ');
+}
