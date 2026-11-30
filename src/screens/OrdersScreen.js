@@ -1,4 +1,4 @@
-import { getFormattedOrderId } from '../lib/orderUtils';
+import { getFormattedOrderId, getAuthoritativeOrderTotal } from '../lib/orderUtils';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
@@ -384,7 +384,7 @@ export default function OrdersScreen({ route }) {
 
       Alert.alert(
         'Payment Settled',
-        `₹${paymentTargetOrder.total || paymentTargetOrder.subtotal || 0} collected via ${selectedPaymentMethod} by ${collectorStr}.`
+        `₹${getAuthoritativeOrderTotal(paymentTargetOrder)} collected via ${selectedPaymentMethod} by ${collectorStr}.`
       );
 
       await loadOrders();
@@ -802,7 +802,7 @@ export default function OrdersScreen({ route }) {
 
         <View style={styles.cardFooter}>
           <Text style={styles.timeAgoText}>{timeAgo(item.created_at)}</Text>
-          <Text style={styles.priceText}>{formatCurrency(item.total || 0)}</Text>
+          <Text style={styles.priceText}>{formatCurrency(getAuthoritativeOrderTotal(item))}</Text>
         </View>
       </TouchableOpacity>
     );
@@ -1131,7 +1131,7 @@ export default function OrdersScreen({ route }) {
 
               <View style={styles.modalTotalRow}>
                 <Text style={styles.totalLabel}>Total Amount</Text>
-                <Text style={styles.totalValue}>{formatCurrency(selectedOrder.total || 0)}</Text>
+                <Text style={styles.totalValue}>{formatCurrency(getAuthoritativeOrderTotal(selectedOrder))}</Text>
               </View>
 
               <View style={styles.paymentBadgeRow}>
@@ -1192,7 +1192,7 @@ export default function OrdersScreen({ route }) {
                     </Text>
                   </View>
                   <Text style={styles.payTargetAmount}>
-                    {formatCurrency(paymentTargetOrder.total || paymentTargetOrder.subtotal || 0)}
+                    {formatCurrency(getAuthoritativeOrderTotal(paymentTargetOrder))}
                   </Text>
                 </View>
 
@@ -1258,7 +1258,7 @@ export default function OrdersScreen({ route }) {
                     <ActivityIndicator color="#ffffff" size="small" />
                   ) : (
                     <Text style={styles.payConfirmBtnText}>
-                      Confirm & Settle Payment ({formatCurrency(paymentTargetOrder.total || paymentTargetOrder.subtotal || 0)})
+                      Confirm & Settle Payment ({formatCurrency(getAuthoritativeOrderTotal(paymentTargetOrder))})
                     </Text>
                   )}
                 </TouchableOpacity>

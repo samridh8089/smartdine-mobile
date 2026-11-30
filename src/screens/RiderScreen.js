@@ -18,6 +18,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../lib/supabase';
 import { CONFIG } from '../shared/config';
 import { COLORS, FONTS, RADIUS, SHADOWS } from '../lib/theme';
+import { getAuthoritativeOrderTotal, getOrderDeliveryFee } from '../lib/orderUtils';
+
+function formatRiderAmount(amount) {
+  const num = Number(amount || 0);
+  if (!Number.isFinite(num)) return '0';
+  return Number.isInteger(num) ? String(num) : num.toFixed(2);
+}
 
 function getFormattedRiderOrderId(order) {
   try {
@@ -67,10 +74,10 @@ export default function RiderScreen({ navigation, route }) {
   const loadOrders = useCallback(async (isPullToRefresh = false) => {
     if (isPullToRefresh) setRefreshing(true);
     try {
-      // 1. Fetch recent delivery orders
+      // 1. Fetch recent delivery orders (include grand_total and breakdown so delivery fee is always reflected)
       const { data: rawOrders, error } = await supabase
         .from('orders')
-        .select('id, order_type, status, payment_status, total, takeaway_notes, created_at, order_items(id, menu_item_name, price, quantity)')
+        .select('id, order_type, table_name, status, payment_status, payment_method, subtotal, gst, tax_total, service_charge, discount_total, total, grand_total, takeaway_notes, special_instructions, created_at, order_items(id, menu_item_name, price, quantity)')
         .eq('restaurant_id', restaurantId)
         .or('order_type.eq.delivery,takeaway_notes.ilike.%[DELIVERY]%')
         .order('created_at', { ascending: false })
@@ -99,6 +106,19 @@ export default function RiderScreen({ navigation, route }) {
         const customerName = customerMatch ? customerMatch[1].trim() : 'Customer';
         const customerPhone = phoneMatch ? phoneMatch[1].trim() : '';
         const formattedOrderId = getFormattedRiderOrderId(order);
+        const deliveryFee = getOrderDeliveryFee(order);
+        const totalAmount = getAuthoritativeOrderTotal(order);
+        const isExplicitOnline = /PAYMENT:\s*(ONLINE|UPI|PREPAID)/i.test(notes) ||
+          order.payment_method === 'upi' ||
+          order.payment_method === 'online' ||
+          order.payment_status === 'customer_marked_paid';
+        const isCod = !isExplicitOnline && (
+          /PAYMENT:\s*COD/i.test(notes) ||
+          /PAYMENT_METHOD:\s*Cash/i.test(notes) ||
+          /CASH_COLLECTED_BY:/i.test(notes) ||
+          order.payment_method === 'cash' ||
+          order.payment_status !== 'paid'
+        );
 
         return {
           id: order.id,
@@ -106,7 +126,10 @@ export default function RiderScreen({ navigation, route }) {
           createdAt: order.created_at,
           orderStatus: order.status,
           paymentStatus: order.payment_status,
-          totalAmount: order.total || 0,
+          isCod,
+          deliveryFee,
+          totalAmount,
+          rawTakeawayNotes: notes,
           customerName,
           customerPhone,
           deliveryAddress: cleanAddress,
@@ -178,13 +201,27 @@ export default function RiderScreen({ navigation, route }) {
           .eq('order_id', orderId);
         Alert.alert('Food Picked Up', 'Order is now out for delivery!');
       } else if (targetStatus === 'delivered') {
+        const targetOrder = orders.find(o => o.id === orderId);
+        const now = new Date().toISOString();
+        const existingNotes = targetOrder?.rawTakeawayNotes || '';
+        const isCod = Boolean(targetOrder?.isCod);
+        const riderName = profile?.full_name || 'In-House Rider';
+        let nextNotes = existingNotes;
+        if (isCod && !existingNotes.includes('CASH_COLLECTED_BY:')) {
+          nextNotes = existingNotes
+            ? `${existingNotes} | PAYMENT_METHOD: Cash | CASH_COLLECTED_BY: ${riderName}`
+            : `PAYMENT_METHOD: Cash | CASH_COLLECTED_BY: ${riderName}`;
+        }
         await supabase
           .from('orders')
           .update({
             status: 'completed',
             payment_status: 'paid',
-            completed_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
+            payment_method: isCod ? 'cash' : 'online',
+            ...(isCod ? { takeaway_notes: nextNotes } : {}),
+            completed_at: now,
+            paid_at: now,
+            updated_at: now,
           })
           .eq('id', orderId);
         await supabase
@@ -192,7 +229,7 @@ export default function RiderScreen({ navigation, route }) {
           .update({
             delivery_status: 'delivered',
             status: 'delivered',
-            updated_at: new Date().toISOString(),
+            updated_at: now,
           })
           .eq('order_id', orderId);
         Alert.alert('Delivered', 'Order marked as successfully delivered to customer!');
@@ -241,9 +278,13 @@ export default function RiderScreen({ navigation, route }) {
             </View>
           </View>
           <View style={{ alignItems: 'flex-end' }}>
-            <Text style={styles.orderAmount}>₹{item.totalAmount}</Text>
+            <Text style={styles.orderAmount}>₹{formatRiderAmount(item.totalAmount)}</Text>
             <Text style={styles.paymentStatusText}>
-              {item.paymentStatus === 'paid' ? 'Prepaid UPI' : 'Collect Cash'}
+              {item.paymentStatus === 'paid'
+                ? (item.isCod ? 'Cash Collected' : 'Prepaid UPI')
+                : item.isCod
+                ? 'Collect Cash'
+                : 'UPI Verify'}
             </Text>
           </View>
         </View>
@@ -307,6 +348,27 @@ export default function RiderScreen({ navigation, route }) {
               <Text style={styles.itemPrice}>₹{it.price * it.quantity}</Text>
             </View>
           ))}
+          {(() => {
+            const itemsSum = item.items.reduce((s, it) => s + (Number(it.price || 0) * Number(it.quantity || 1)), 0);
+            const fee = Number(item.deliveryFee || 0);
+            const taxAndCharges = parseFloat((Number(item.totalAmount || 0) - itemsSum - fee).toFixed(2));
+            return (
+              <>
+                {taxAndCharges > 0.05 && (
+                  <View style={styles.itemRow}>
+                    <Text style={styles.itemPrice}>Taxes & Charges</Text>
+                    <Text style={styles.itemPrice}>₹{formatRiderAmount(taxAndCharges)}</Text>
+                  </View>
+                )}
+                {fee > 0 && (
+                  <View style={styles.itemRow}>
+                    <Text style={[styles.itemPrice, { color: '#b45309', fontWeight: '700' }]}>Delivery Fee</Text>
+                    <Text style={[styles.itemPrice, { color: '#b45309', fontWeight: '700' }]}>₹{formatRiderAmount(fee)}</Text>
+                  </View>
+                )}
+              </>
+            );
+          })()}
         </View>
 
         {/* Action Button */}
@@ -339,9 +401,9 @@ export default function RiderScreen({ navigation, route }) {
                   <>
                     <Ionicons name="checkmark-circle" size={18} color="#ffffff" style={{ marginRight: 6 }} />
                     <Text style={styles.actionBtnText}>
-                      {item.paymentStatus === 'paid'
+                      {item.paymentStatus === 'paid' || !item.isCod
                         ? 'Confirm Delivered to Customer'
-                        : `Collect ₹${item.totalAmount} Cash & Deliver`}
+                        : `Collect ₹${formatRiderAmount(item.totalAmount)} Cash & Deliver`}
                     </Text>
                   </>
                 )}

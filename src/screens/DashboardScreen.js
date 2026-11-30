@@ -18,6 +18,7 @@ import { stopAllAlarms, setAlarmMuted, isAlarmMuted } from '../lib/alarmManager'
 import { unregisterPushToken } from '../lib/notifications';
 import { fetchLiveTableStatus } from '../lib/tableAssignments';
 import { mobileCache } from '../lib/mobileCache';
+import { getAuthoritativeOrderTotal } from '../lib/orderUtils';
 
 const INVENTORY_UNITS = [
   'kg',
@@ -448,11 +449,11 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
   // Calculated Metrics (Synced 100% with Web dashboard)
   const validTodayOrders = todayOrders.filter(o => o.status !== 'cancelled');
   const settledOrders = validTodayOrders.filter(o => o.status === 'completed' || (o.status === 'served' && o.payment_status === 'paid') || (o.order_type !== 'dine_in' && o.payment_status === 'paid'));
-  const totalRevenue = settledOrders.reduce((s, o) => s + (Number(o.total) || Number(o.subtotal) || 0), 0);
+  const totalRevenue = settledOrders.reduce((s, o) => s + getAuthoritativeOrderTotal(o), 0);
 
   const cancelledOrdersToday = todayOrders.filter(o => o.status === 'cancelled');
   const unpaidCancelledOrdersToday = cancelledOrdersToday.filter(o => o.payment_status !== 'paid');
-  const cancelledLostValue = unpaidCancelledOrdersToday.reduce((s, o) => s + (Number(o.total) || Number(o.subtotal) || 0), 0);
+  const cancelledLostValue = unpaidCancelledOrdersToday.reduce((s, o) => s + getAuthoritativeOrderTotal(o), 0);
 
   const totalOrdersCount = validTodayOrders.length;
   const completedOrdersCount = settledOrders.length;
@@ -786,7 +787,7 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
 
                 <View style={styles.recentCardBottom}>
                   <Text style={styles.recentTime}>{timeAgo(order.created_at)}</Text>
-                  <Text style={styles.recentTotal}>{formatCurrency(order.total || 0)}</Text>
+                  <Text style={styles.recentTotal}>{formatCurrency(getAuthoritativeOrderTotal(order))}</Text>
                 </View>
               </View>
             );
@@ -1229,7 +1230,7 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
 
                     <View style={styles.cancelOrderBottom}>
                       <Text style={styles.cancelOrderTime}>{timeAgo(order.cancelled_at || order.created_at)}</Text>
-                      <Text style={styles.cancelOrderTotal}>{formatCurrency(order.total || 0)}</Text>
+                      <Text style={styles.cancelOrderTotal}>{formatCurrency(getAuthoritativeOrderTotal(order))}</Text>
                     </View>
                   </View>
                 );

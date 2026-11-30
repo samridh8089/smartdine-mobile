@@ -1,4 +1,4 @@
-import { getFormattedOrderId } from '../lib/orderUtils';
+import { getFormattedOrderId, getAuthoritativeOrderTotal } from '../lib/orderUtils';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
@@ -67,7 +67,7 @@ export default function CashierScreen({ route }) {
 
   const billDetails = useMemo(() => {
     if (!selectedOrderForBill) return null;
-    const total = Number(selectedOrderForBill.total) || 0;
+    const total = getAuthoritativeOrderTotal(selectedOrderForBill);
     const subtotal = Number(selectedOrderForBill.subtotal) || (total > 0 ? total / 1.05 : 0);
     const totalTax = Number(selectedOrderForBill.tax) || (total - subtotal);
     const cgst = Number((totalTax / 2).toFixed(2));
@@ -293,7 +293,7 @@ export default function CashierScreen({ route }) {
                 <View style={styles.cardFooter}>
                   <View>
                     <Text style={styles.timeAgo}>{timeAgo(item.created_at)}</Text>
-                    <Text style={styles.totalText}>{formatCurrency(item.total || 0)}</Text>
+                    <Text style={styles.totalText}>{formatCurrency(getAuthoritativeOrderTotal(item))}</Text>
                   </View>
 
                   {/* Payment Status & Actions */}

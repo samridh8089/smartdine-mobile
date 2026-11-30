@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
 import { COLORS, formatCurrency } from '../lib/theme';
+import { getAuthoritativeOrderTotal } from '../lib/orderUtils';
 
 export default function ReportsScreen({ route }) {
   const profile = route?.params?.profile ?? {};
@@ -93,7 +94,7 @@ export default function ReportsScreen({ route }) {
       const settledOrders = allOrders.filter(o => o.status === 'completed' || (o.status === 'served' && o.payment_status === 'paid') || o.payment_status === 'paid');
       const cancelledOrders = allOrders.filter(o => o.status === 'cancelled');
 
-      const totalRevenue = settledOrders.reduce((s, o) => s + (Number(o.total) || 0), 0);
+      const totalRevenue = settledOrders.reduce((s, o) => s + getAuthoritativeOrderTotal(o), 0);
       const completedCount = settledOrders.length;
       const avgOrderValue = completedCount > 0 ? totalRevenue / completedCount : 0;
       const paidCount = validOrders.filter(o => o.payment_status === 'paid').length;
@@ -102,8 +103,8 @@ export default function ReportsScreen({ route }) {
       const dineInOrders = validOrders.filter(o => o.order_type === 'dine_in');
       const takeawayOrders = validOrders.filter(o => o.order_type === 'takeaway');
 
-      const dineInRevenue = dineInOrders.reduce((s, o) => s + (Number(o.total) || 0), 0);
-      const takeawayRevenue = takeawayOrders.reduce((s, o) => s + (Number(o.total) || 0), 0);
+      const dineInRevenue = dineInOrders.reduce((s, o) => s + getAuthoritativeOrderTotal(o), 0);
+      const takeawayRevenue = takeawayOrders.reduce((s, o) => s + getAuthoritativeOrderTotal(o), 0);
 
       // Payment Split Breakdown
       let cashRevenue = 0;
@@ -113,7 +114,7 @@ export default function ReportsScreen({ route }) {
       const staffMap = {};
 
       settledOrders.forEach(o => {
-        const amt = Number(o.total) || 0;
+        const amt = getAuthoritativeOrderTotal(o);
         const method = (o.payment_method || o.payment_mode || 'cash').toLowerCase();
         const staff = o.server_name || o.waiter_name || o.staff_name || 'Staff / Counter';
 
@@ -148,7 +149,7 @@ export default function ReportsScreen({ route }) {
           cancelMap[reason] = { reason, count: 0, lostAmount: 0 };
         }
         const isPaid = o.payment_status === 'paid';
-        const lost = isPaid ? 0 : Number(o.total || o.subtotal || 0);
+        const lost = isPaid ? 0 : getAuthoritativeOrderTotal(o);
         cancelMap[reason].count += 1;
         cancelMap[reason].lostAmount += lost;
         totalCancelledLost += lost;
@@ -173,7 +174,7 @@ export default function ReportsScreen({ route }) {
       validOrders.forEach(o => {
         const dt = new Date(o.created_at);
         const label = (timeRange === 'today' || timeRange === 'yesterday') ? `${dt.getHours()}:00` : `${dt.getMonth() + 1}/${dt.getDate()}`;
-        hourBuckets[label] = (hourBuckets[label] || 0) + (Number(o.total) || 0);
+        hourBuckets[label] = (hourBuckets[label] || 0) + getAuthoritativeOrderTotal(o);
       });
 
       const chartData = Object.entries(hourBuckets).map(([label, val]) => ({ label, val })).slice(-8);

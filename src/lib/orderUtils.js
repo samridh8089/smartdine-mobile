@@ -213,3 +213,47 @@ export function matchesOrderSearchQuery(order, query, restaurantName = '', allOr
 
   return false;
 }
+
+export function getOrderDeliveryFee(order) {
+  if (!order) return 0;
+  const rawType = String(order.order_type || '').toLowerCase();
+  const rawTable = String(order.table_name || '').toLowerCase();
+  const rawNotes = String(order.takeaway_notes || order.special_instructions || '');
+  const isDelivery = rawType === 'delivery' || rawTable.includes('delivery') || rawNotes.includes('[DELIVERY]');
+  if (!isDelivery) return 0;
+  const match = rawNotes.match(/DELIVERY_FEE:\s*(\d+(?:\.\d+)?)/i);
+  if (!match) return 0;
+  const fee = parseFloat(Number(match[1]).toFixed(2));
+  return Number.isFinite(fee) && fee > 0 ? fee : 0;
+}
+
+export function getAuthoritativeOrderTotal(order) {
+  if (!order) return 0;
+  const grand = Number(order.grand_total);
+  const tot = Number(order.total);
+  const fee = getOrderDeliveryFee(order);
+
+  let val = (!isNaN(grand) && grand > 0)
+    ? grand
+    : (!isNaN(tot) && tot > 0 ? tot : (!isNaN(Number(order.subtotal)) ? Number(order.subtotal) : 0));
+
+  const hasPromo = Boolean(
+    order.offer_code ||
+    (order.special_instructions && /PROMO OFFER/i.test(order.special_instructions))
+  );
+
+  if (fee > 0 && order.subtotal != null && (!hasPromo || order.discount_total !== undefined)) {
+    const grandMissingOrSameAsTotal = isNaN(grand) || grand <= 0 || Math.abs(grand - tot) < 0.05;
+    if (grandMissingOrSameAsTotal) {
+      const preFee = Number(order.subtotal || 0)
+        + Number(order.gst ?? order.tax_total ?? 0)
+        + Number(order.service_charge || 0)
+        - Number(order.discount_total || order.discount_amount || 0);
+      if (preFee > 0 && Math.abs(val - preFee) < 1.0 && val < preFee + fee - 0.5) {
+        val = parseFloat((val + fee).toFixed(2));
+      }
+    }
+  }
+
+  return parseFloat(Number(val || 0).toFixed(2));
+}
