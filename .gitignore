@@ -42,5 +42,6 @@ yarn-error.*
 
 *.hbc*
 dist-android/
+dist-rider/
 
 firebase-service-account*.json

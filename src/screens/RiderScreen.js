@@ -19,6 +19,41 @@ import { supabase } from '../lib/supabase';
 import { CONFIG } from '../shared/config';
 import { COLORS, FONTS, RADIUS, SHADOWS } from '../lib/theme';
 
+function getFormattedRiderOrderId(order) {
+  try {
+    const existingCode = order.display_order_id || order.order_number;
+    const match = existingCode && String(existingCode).match(/^(?:[A-Z0-9]{3,4}-)?([#0-9]{2,3}[DTRP]\d{4,})$/);
+    if (match) return `#${match[1].replace(/^#/, '')}`;
+
+    const orderDate = new Date(order.created_at || Date.now());
+    const validDate = isNaN(orderDate.getTime()) ? new Date() : orderDate;
+    const yy = String(validDate.getFullYear()).slice(-2);
+    const typeChar = 'T';
+
+    let sequence = 1;
+    if (order.daily_sequence || order.order_sequence || order.order_number) {
+      sequence = Number(order.daily_sequence || order.order_sequence || order.order_number);
+    } else if (order.id) {
+      const numOnly = String(order.id).replace(/\D/g, '');
+      if (numOnly.length >= 4) {
+        sequence = parseInt(numOnly.slice(-4), 10) || 1;
+      } else {
+        let hash = 0;
+        const idStr = String(order.id);
+        for (let i = 0; i < idStr.length; i++) {
+          hash = ((hash << 5) - hash) + idStr.charCodeAt(i);
+          hash |= 0;
+        }
+        sequence = (Math.abs(hash) % 9000) + 1000;
+      }
+    }
+    const seqStr = String(sequence).padStart(4, '0');
+    return `#${yy}${typeChar}${seqStr}`;
+  } catch {
+    return '#26T0001';
+  }
+}
+
 export default function RiderScreen({ navigation, route }) {
   const profile = route?.params?.profile ?? {};
   const restaurantId = profile?.restaurant_id || '655080e7-2b99-4dd2-b0ed-0329beaad81d';
@@ -63,11 +98,11 @@ export default function RiderScreen({ navigation, route }) {
 
         const customerName = customerMatch ? customerMatch[1].trim() : 'Customer';
         const customerPhone = phoneMatch ? phoneMatch[1].trim() : '';
-        const shortId = order.id ? order.id.slice(0, 6).toUpperCase() : 'ORD';
+        const formattedOrderId = getFormattedRiderOrderId(order);
 
         return {
           id: order.id,
-          orderNumber: shortId,
+          orderNumber: formattedOrderId,
           createdAt: order.created_at,
           orderStatus: order.status,
           paymentStatus: order.payment_status,
@@ -173,10 +208,19 @@ export default function RiderScreen({ navigation, route }) {
   const handleSignOut = async () => {
     try {
       await AsyncStorage.removeItem('@smartdine_auth_profile');
+      await AsyncStorage.removeItem('@cleverops_rider_profile');
       await supabase.auth.signOut();
-      navigation.replace('Login', { skipSplash: true });
+      try {
+        navigation.replace('RiderLogin');
+      } catch {
+        navigation.replace('Login', { skipSplash: true });
+      }
     } catch {
-      navigation.replace('Login', { skipSplash: true });
+      try {
+        navigation.replace('RiderLogin');
+      } catch {
+        navigation.replace('Login', { skipSplash: true });
+      }
     }
   };
 
@@ -288,7 +332,11 @@ export default function RiderScreen({ navigation, route }) {
                 ) : (
                   <>
                     <Ionicons name="checkmark-circle" size={18} color="#ffffff" style={{ marginRight: 6 }} />
-                    <Text style={styles.actionBtnText}>Confirm Delivered to Customer</Text>
+                    <Text style={styles.actionBtnText}>
+                      {item.paymentStatus === 'paid'
+                        ? 'Confirm Delivered to Customer'
+                        : `Collect ₹${item.totalAmount} Cash & Deliver`}
+                    </Text>
                   </>
                 )}
               </TouchableOpacity>
