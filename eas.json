@@ -33,6 +33,8 @@
         "buildType": "apk"
       },
       "env": {
+        "APP_VARIANT": "rider",
+        "EXPO_PUBLIC_APP_VARIANT": "rider",
         "EXPO_PUBLIC_SUPABASE_URL": "https://tiuwfhkrjvtkshebdwlp.supabase.co",
         "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_YhLxIyNN7tsS2ixSnGfRUw_TF4EsRf-"
       }
