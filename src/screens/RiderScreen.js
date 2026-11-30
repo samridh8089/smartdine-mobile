@@ -267,8 +267,8 @@ export default function RiderScreen({ navigation, route }) {
         </View>
 
         {/* Address & Navigation */}
-        <View style={styles.sectionBox}>
-          <View style={{ flexDirection: 'row', alignItems: 'flex-start', marginBottom: 8 }}>
+        <View style={styles.addressBox}>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', marginBottom: 10 }}>
             <Ionicons name="location-sharp" size={16} color="#059669" style={{ marginRight: 6, marginTop: 2 }} />
             <View style={{ flex: 1 }}>
               <Text style={styles.microLabel}>Delivery Address</Text>
@@ -279,13 +279,19 @@ export default function RiderScreen({ navigation, route }) {
           <TouchableOpacity
             style={styles.navButton}
             onPress={() => {
-              const dest = item.deliveryAddress ? encodeURIComponent(item.deliveryAddress) : `${item.customerLat},${item.customerLng}`;
-              const url = `https://www.google.com/maps/dir/?api=1&destination=${dest}`;
-              Linking.openURL(url);
+              // Use geo: URI so Android opens Google Maps app natively, not browser
+              const lat = item.customerLat;
+              const lng = item.customerLng;
+              const label = encodeURIComponent(item.deliveryAddress || 'Customer Location');
+              const geoUrl = `geo:${lat},${lng}?q=${lat},${lng}(${label})`;
+              const mapsUrl = `https://maps.google.com/?q=${lat},${lng}`;
+              Linking.canOpenURL(geoUrl)
+                .then(supported => Linking.openURL(supported ? geoUrl : mapsUrl))
+                .catch(() => Linking.openURL(mapsUrl));
             }}
           >
             <Ionicons name="navigate" size={16} color="#4338ca" style={{ marginRight: 6 }} />
-            <Text style={styles.navButtonText}>Open in Google Maps Navigation</Text>
+            <Text style={styles.navButtonText}>Navigate to Customer</Text>
           </TouchableOpacity>
         </View>
 
@@ -612,6 +618,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+  },
+  addressBox: {
+    backgroundColor: '#f8fafc',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#f1f5f9',
+    padding: 10,
+    marginBottom: 8,
   },
   microLabel: {
     fontSize: 9,
