@@ -1,13 +1,51 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
+import { AppState } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
+import * as Updates from 'expo-updates';
 import RiderLoginScreen from './src/screens/RiderLoginScreen';
 import RiderScreen from './src/screens/RiderScreen';
 
 const Stack = createNativeStackNavigator();
 
 export default function RiderApp() {
+  const isCheckingRef = useRef(false);
+
+  useEffect(() => {
+    let mounted = true;
+
+    async function checkAndApplyOtaUpdate() {
+      if (__DEV__ || isCheckingRef.current || !Updates?.isEnabled) return;
+      isCheckingRef.current = true;
+      try {
+        const result = await Updates.checkForUpdateAsync();
+        if (result?.isAvailable) {
+          const fetched = await Updates.fetchUpdateAsync();
+          if (mounted && fetched?.isNew) {
+            await Updates.reloadAsync();
+          }
+        }
+      } catch {
+        // Offline or dev runtime fallback: keep running current cached bundle
+      } finally {
+        isCheckingRef.current = false;
+      }
+    }
+
+    checkAndApplyOtaUpdate();
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        checkAndApplyOtaUpdate();
+      }
+    });
+
+    return () => {
+      mounted = false;
+      sub?.remove?.();
+    };
+  }, []);
+
   return (
     <NavigationContainer>
       <StatusBar style="dark" />
