@@ -165,7 +165,9 @@ export default function RiderScreen({ navigation, route }) {
     try {
       const selectedRange = overrideRange || historyRangeRef.current || 'today';
       const orderSelect =
-        'id, order_type, table_name, status, payment_status, payment_method, subtotal, gst, tax_total, service_charge, discount_total, total, grand_total, takeaway_notes, special_instructions, created_at, accepted_at, completed_at, updated_at, order_batches(ready_at, served_at, completed_at), order_items(id, menu_item_name, price, quantity)';
+        'id, order_type, table_name, status, payment_status, payment_method, subtotal, gst, tax_total, service_charge, discount_total, total, grand_total, takeaway_notes, special_instructions, created_at, completed_at, updated_at, order_batches(accepted_at, ready_at, served_at), order_items(id, menu_item_name, price, quantity)';
+      const fallbackOrderSelect =
+        'id, order_type, table_name, status, payment_status, payment_method, subtotal, gst, tax_total, service_charge, discount_total, total, grand_total, takeaway_notes, special_instructions, created_at, completed_at, updated_at, order_items(id, menu_item_name, price, quantity)';
 
       // Fetch restaurant settings first so timezone & geofence coords resolve cleanly
       const restRes = await supabase
@@ -189,7 +191,7 @@ export default function RiderScreen({ navigation, route }) {
         : null;
 
       // Always fetch active orders + range-filtered history (up to 1 year)
-      const [activeRes, historyRes] = await Promise.all([
+      let [activeRes, historyRes] = await Promise.all([
         supabase
           .from('orders')
           .select(orderSelect)
@@ -210,14 +212,59 @@ export default function RiderScreen({ navigation, route }) {
           .limit(historyLimit),
       ]);
 
-      if (activeRes.error && historyRes.error) {
-        console.log('[RiderScreen] Fetch error:', activeRes.error.message);
-        return;
+      // Retry without order_batches join if schema cache or batch RLS rejects join
+      if (activeRes.error || historyRes.error) {
+        [activeRes, historyRes] = await Promise.all([
+          supabase
+            .from('orders')
+            .select(fallbackOrderSelect)
+            .eq('restaurant_id', restaurantId)
+            .or('order_type.eq.delivery,takeaway_notes.ilike.%[DELIVERY]%')
+            .neq('status', 'completed')
+            .neq('status', 'cancelled')
+            .order('created_at', { ascending: false })
+            .limit(80),
+          supabase
+            .from('orders')
+            .select(fallbackOrderSelect)
+            .eq('restaurant_id', restaurantId)
+            .or('order_type.eq.delivery,takeaway_notes.ilike.%[DELIVERY]%')
+            .gte('created_at', win.startIso)
+            .lte('created_at', win.endIso)
+            .order('created_at', { ascending: false })
+            .limit(historyLimit),
+        ]);
       }
 
       const mergedMap = new Map();
       for (const row of activeRes.data || []) mergedMap.set(row.id, row);
       for (const row of historyRes.data || []) mergedMap.set(row.id, row);
+
+      // Server API fallback if direct Supabase query errored or returned 0 rows (e.g. RLS protection)
+      if ((activeRes.error && historyRes.error) || mergedMap.size === 0) {
+        try {
+          const apiResp = await fetch(
+            `${CONFIG.API_BASE_URL}/api/delivery/rider-orders?restaurantId=${encodeURIComponent(restaurantId)}&range=${encodeURIComponent(win.preset)}`
+          );
+          if (apiResp.ok) {
+            const apiJson = await apiResp.json();
+            if (apiJson?.success && Array.isArray(apiJson.orders) && apiJson.orders.length > 0) {
+              if (isMountedRef.current) {
+                setOrders(apiJson.orders);
+              }
+              return;
+            }
+          }
+        } catch (apiErr) {
+          console.log('[RiderScreen] API fallback error:', apiErr?.message);
+        }
+      }
+
+      if (activeRes.error && historyRes.error) {
+        console.log('[RiderScreen] Fetch error:', activeRes.error.message);
+        return;
+      }
+
       const rawOrders = Array.from(mergedMap.values()).sort(
         (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
       );
@@ -326,19 +373,21 @@ export default function RiderScreen({ navigation, route }) {
     const riderName = profile?.full_name || 'In-House Rider';
     const existingNotes = targetOrder?.rawTakeawayNotes || '';
 
-    const syncServerDeliveryStatus = (statusVal) => {
+    const syncServerDeliveryStatus = async (statusVal) => {
       try {
         const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
-        fetch(`${CONFIG.API_BASE_URL}/api/delivery/status`, {
+        const timer = controller ? setTimeout(() => controller.abort(), 6000) : null;
+        const resp = await fetch(`${CONFIG.API_BASE_URL}/api/delivery/status`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ orderId, status: statusVal, riderName }),
           ...(controller ? { signal: controller.signal } : {}),
-        })
-          .catch(() => {})
-          .finally(() => { if (timer) clearTimeout(timer); });
-      } catch {}
+        });
+        if (timer) clearTimeout(timer);
+        return resp.ok;
+      } catch {
+        return false;
+      }
     };
 
     try {
@@ -421,19 +470,21 @@ export default function RiderScreen({ navigation, route }) {
         .eq('id', orderId);
 
       if (updateErr) {
-        throw updateErr;
+        const apiSynced = await syncServerDeliveryStatus(targetStatus);
+        if (!apiSynced) {
+          throw updateErr;
+        }
+      } else {
+        if (targetStatus === 'in_transit' || targetStatus === 'delivered') {
+          try {
+            const batchPayload = targetStatus === 'in_transit'
+              ? { status: 'served', served_at: now, served_by: riderName, updated_at: now }
+              : { status: 'completed', updated_at: now };
+            await supabase.from('order_batches').update(batchPayload).eq('order_id', orderId);
+          } catch {}
+        }
+        syncServerDeliveryStatus(targetStatus);
       }
-
-      if (targetStatus === 'in_transit' || targetStatus === 'delivered') {
-        try {
-          const batchPayload = targetStatus === 'in_transit'
-            ? { status: 'served', served_at: now, served_by: riderName, updated_at: now }
-            : { status: 'completed', completed_at: now, updated_at: now };
-          await supabase.from('order_batches').update(batchPayload).eq('order_id', orderId);
-        } catch {}
-      }
-
-      syncServerDeliveryStatus(targetStatus);
 
       if (targetStatus === 'picked_up') {
         showToast('Picked up — delivery timer started');

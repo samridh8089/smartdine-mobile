@@ -401,7 +401,7 @@ export function calculateRiderFloatingSummary({ orders = [], restaurantSettings 
         ? Number(ord.totalAmount)
         : getAuthoritativeOrderTotal(ord)
     );
-    const isHandedOver = notes.includes('CASH_HANDED_OVER');
+    const isHandedOver = Boolean(ord.isCashHandedOver) || notes.includes('CASH_HANDED_OVER');
     if (isHandedOver) {
       codHandedOver = roundMoney(codHandedOver + amt);
     } else {
@@ -545,17 +545,17 @@ export function resolveOrderTimingAndSla({ order = {}, dispatchStatus = 'assigne
   const departedTag = parseValidIso(extractTakeawayNoteTag(notes, 'DEPARTED_AT'));
   const deliveredTag = parseValidIso(extractTakeawayNoteTag(notes, 'DELIVERED_AT'));
 
+  const batchAccepted = parseValidIso(firstBatch.accepted_at);
   const batchReady = parseValidIso(firstBatch.ready_at);
   const batchServed = parseValidIso(firstBatch.served_at);
-  const batchCompleted = parseValidIso(firstBatch.completed_at);
 
   const isCompleted = order.status === 'completed' || order.orderStatus === 'completed' || dispatchStatus === 'delivered';
   const deliveredAt = isCompleted
-    ? (deliveredTag || parseValidIso(order.completed_at) || batchCompleted || parseValidIso(order.updated_at || order.updatedAt))
+    ? (deliveredTag || parseValidIso(order.completed_at) || parseValidIso(order.updated_at || order.updatedAt))
     : null;
   const deliveredMs = deliveredAt ? new Date(deliveredAt).getTime() : null;
 
-  const assignedAt = assignedTag || pickedTag || batchReady || parseValidIso(order.accepted_at) || parseValidIso(order.created_at || order.createdAt);
+  const assignedAt = assignedTag || pickedTag || batchReady || batchAccepted || parseValidIso(order.accepted_at) || parseValidIso(order.created_at || order.createdAt);
 
   // Pick up time starts SLA clock; for legacy orders missing PICKED_UP_AT ensure start <= deliveredAt
   const pickupCandidates = [
@@ -564,6 +564,7 @@ export function resolveOrderTimingAndSla({ order = {}, dispatchStatus = 'assigne
     assignedTag,
     batchReady,
     batchServed,
+    batchAccepted,
     parseValidIso(order.accepted_at),
     parseValidIso(order.created_at || order.createdAt),
   ].filter(Boolean);
