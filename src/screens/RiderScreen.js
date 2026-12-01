@@ -23,21 +23,34 @@ import {
   getOrderDispatchStatus,
   withUpdatedDispatchStatusNote,
   calculateRiderFloatingSummary,
+  resolveDropCoordinates,
+  resolveDeliveryDistanceKm,
+  resolveOrderTimingAndSla,
+  getHistoryRangeWindow,
+  formatShortOrderTime,
 } from '../lib/orderUtils';
 
+const HISTORY_RANGES = [
+  { key: 'today', label: 'Today' },
+  { key: '7d', label: '7D' },
+  { key: '30d', label: '30D' },
+  { key: '90d', label: '3M' },
+  { key: '1y', label: '1Y' },
+];
+
 const RIDER_PROGRESS_STAGES = [
-  { key: 'picked_up', label: 'Pick Up', activeColor: '#d97706' },
-  { key: 'in_transit', label: 'On The Way', activeColor: '#2563eb' },
-  { key: 'arrived', label: 'At Location', activeColor: '#7c3aed' },
-  { key: 'delivered', label: 'Delivered', activeColor: '#059669' },
+  { key: 'picked_up', label: 'Pick Up' },
+  { key: 'in_transit', label: 'On Way' },
+  { key: 'arrived', label: 'Arrived' },
+  { key: 'delivered', label: 'Delivered' },
 ];
 
 const DISPATCH_STAGE_META = {
-  assigned: { rank: 0, badge: 'Ready for Pickup', bg: '#d1fae5', border: '#a7f3d0', text: '#065f46' },
-  picked_up: { rank: 1, badge: 'Food Picked Up', bg: '#dbeafe', border: '#bfdbfe', text: '#1d4ed8' },
-  in_transit: { rank: 2, badge: 'Out for Delivery', bg: '#fef3c7', border: '#fde68a', text: '#92400e' },
-  arrived: { rank: 3, badge: 'At Customer Location', bg: '#dcfce7', border: '#86efac', text: '#15803d' },
-  delivered: { rank: 4, badge: 'Delivered', bg: '#d1fae5', border: '#a7f3d0', text: '#065f46' },
+  assigned: { rank: 0, badge: 'Ready' },
+  picked_up: { rank: 1, badge: 'Picked Up' },
+  in_transit: { rank: 2, badge: 'Out for Delivery' },
+  arrived: { rank: 3, badge: 'At Location' },
+  delivered: { rank: 4, badge: 'Delivered' },
 };
 
 function formatRiderAmount(amount) {
@@ -85,11 +98,12 @@ export default function RiderScreen({ navigation, route }) {
   const profile = route?.params?.profile ?? {};
   const restaurantId = profile?.restaurant_id || '655080e7-2b99-4dd2-b0ed-0329beaad81d';
 
-  // 1. useState
+  // 1. useState (strict hook ordering)
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState('active'); // 'active' | 'completed'
+  const [historyRange, setHistoryRange] = useState('today');
   const [actionLoading, setActionLoading] = useState({});
   const [toastMsg, setToastMsg] = useState(null);
   const [restaurantSettings, setRestaurantSettings] = useState(null);
@@ -97,15 +111,41 @@ export default function RiderScreen({ navigation, route }) {
   // 2. useRef
   const isMountedRef = useRef(true);
   const toastTimerRef = useRef(null);
+  const historyRangeRef = useRef(historyRange);
+  historyRangeRef.current = historyRange;
 
   // 3. useMemo
+  const timezone = useMemo(() => {
+    return restaurantSettings?.timezone || 'Asia/Kolkata';
+  }, [restaurantSettings]);
+
+  const rangeWindow = useMemo(() => {
+    return getHistoryRangeWindow(historyRange, timezone);
+  }, [historyRange, timezone]);
+
   const activeOrders = useMemo(() => {
     return orders.filter(o => o.orderStatus !== 'completed' && o.orderStatus !== 'cancelled' && o.dispatchStatus !== 'delivered');
   }, [orders]);
 
   const completedOrders = useMemo(() => {
-    return orders.filter(o => o.orderStatus === 'completed' || o.dispatchStatus === 'delivered');
-  }, [orders]);
+    const startMs = new Date(rangeWindow.startIso).getTime();
+    const endMs = new Date(rangeWindow.endIso).getTime();
+    return orders.filter(o => {
+      if (o.orderStatus !== 'completed' && o.dispatchStatus !== 'delivered') return false;
+      const ms = new Date(o.createdAt || 0).getTime();
+      return Number.isFinite(ms) && ms >= startMs && ms <= endMs;
+    });
+  }, [orders, rangeWindow]);
+
+  const slaSummary = useMemo(() => {
+    const onTimeCount = completedOrders.filter(o => o.slaStatus === 'on_time').length;
+    const delayedCount = completedOrders.filter(o => o.slaStatus === 'delayed').length;
+    return {
+      totalDelivered: completedOrders.length,
+      onTimeCount,
+      delayedCount,
+    };
+  }, [completedOrders]);
 
   const floatingSummary = useMemo(() => {
     return calculateRiderFloatingSummary({ orders, restaurantSettings, profile });
@@ -117,52 +157,87 @@ export default function RiderScreen({ navigation, route }) {
     setToastMsg(message);
     toastTimerRef.current = setTimeout(() => {
       if (isMountedRef.current) setToastMsg(null);
-    }, 3500);
+    }, 3000);
   }, []);
 
-  const loadOrders = useCallback(async (isPullToRefresh = false) => {
+  const loadOrders = useCallback(async (isPullToRefresh = false, overrideRange = null) => {
     if (isPullToRefresh) setRefreshing(true);
     try {
-      // 1. Fetch recent delivery orders + restaurant advance ledger settings
-      const [ordersRes, restRes] = await Promise.all([
-        supabase
-          .from('orders')
-          .select('id, order_type, table_name, status, payment_status, payment_method, subtotal, gst, tax_total, service_charge, discount_total, total, grand_total, takeaway_notes, special_instructions, created_at, updated_at, order_items(id, menu_item_name, price, quantity)')
-          .eq('restaurant_id', restaurantId)
-          .or('order_type.eq.delivery,takeaway_notes.ilike.%[DELIVERY]%')
-          .order('created_at', { ascending: false })
-          .limit(60),
-        supabase
-          .from('restaurants')
-          .select('name, settings')
-          .eq('id', restaurantId)
-          .maybeSingle(),
-      ]);
+      const selectedRange = overrideRange || historyRangeRef.current || 'today';
+      const orderSelect =
+        'id, order_type, table_name, status, payment_status, payment_method, subtotal, gst, tax_total, service_charge, discount_total, total, grand_total, takeaway_notes, special_instructions, created_at, accepted_at, completed_at, updated_at, order_batches(ready_at, served_at, completed_at), order_items(id, menu_item_name, price, quantity)';
 
-      const { data: rawOrders, error } = ordersRes;
+      // Fetch restaurant settings first so timezone & geofence coords resolve cleanly
+      const restRes = await supabase
+        .from('restaurants')
+        .select('name, settings')
+        .eq('id', restaurantId)
+        .maybeSingle();
+
+      const restSettings = restRes?.data?.settings || null;
       if (isMountedRef.current && restRes?.data) {
-        setRestaurantSettings(restRes.data.settings || null);
+        setRestaurantSettings(restSettings);
       }
 
-      if (error) {
-        console.log('[RiderScreen] Fetch error:', error.message);
+      const tz = restSettings?.timezone || 'Asia/Kolkata';
+      const win = getHistoryRangeWindow(selectedRange, tz);
+      const historyLimit = win.preset === 'today' ? 120 : 500;
+      const pickupLat = Number(restSettings?.geofence?.latitude ?? restSettings?.attendo?.latitude ?? 24.593376);
+      const pickupLng = Number(restSettings?.geofence?.longitude ?? restSettings?.attendo?.longitude ?? 73.705274);
+      const slaMinutesOverride = Number(restSettings?.delivery_sla_minutes || 0) > 0
+        ? Number(restSettings.delivery_sla_minutes)
+        : null;
+
+      // Always fetch active orders + range-filtered history (up to 1 year)
+      const [activeRes, historyRes] = await Promise.all([
+        supabase
+          .from('orders')
+          .select(orderSelect)
+          .eq('restaurant_id', restaurantId)
+          .or('order_type.eq.delivery,takeaway_notes.ilike.%[DELIVERY]%')
+          .neq('status', 'completed')
+          .neq('status', 'cancelled')
+          .order('created_at', { ascending: false })
+          .limit(80),
+        supabase
+          .from('orders')
+          .select(orderSelect)
+          .eq('restaurant_id', restaurantId)
+          .or('order_type.eq.delivery,takeaway_notes.ilike.%[DELIVERY]%')
+          .gte('created_at', win.startIso)
+          .lte('created_at', win.endIso)
+          .order('created_at', { ascending: false })
+          .limit(historyLimit),
+      ]);
+
+      if (activeRes.error && historyRes.error) {
+        console.log('[RiderScreen] Fetch error:', activeRes.error.message);
         return;
       }
 
-      // 2. Parse delivery notes & structure
-      const formatted = (rawOrders || []).map(order => {
+      const mergedMap = new Map();
+      for (const row of activeRes.data || []) mergedMap.set(row.id, row);
+      for (const row of historyRes.data || []) mergedMap.set(row.id, row);
+      const rawOrders = Array.from(mergedMap.values()).sort(
+        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
+
+      const formatted = rawOrders.map(order => {
         const notes = order.takeaway_notes || '';
         const customerMatch = notes.match(/CUSTOMER:\s*([^|]+)/i);
         const phoneMatch = notes.match(/PHONE:\s*([^|]+)/i);
         const addressMatch = notes.match(/ADDRESS:\s*([^|]+)/i);
-        const gpsMatch = notes.match(/GPS:\s*(-?\d+\.?\d*)\s*,\s*(-?\d+\.?\d*)/);
-
-        const customerLat = gpsMatch ? parseFloat(gpsMatch[1]) : 24.5933;
-        const customerLng = gpsMatch ? parseFloat(gpsMatch[2]) : 73.7050;
 
         const cleanAddress = addressMatch
           ? addressMatch[1].trim()
           : notes.replace(/\[DELIVERY\]\s*/i, '').replace(/\|.*/, '').trim() || 'Customer Address';
+
+        const { lat: customerLat, lng: customerLng } = resolveDropCoordinates({
+          notes,
+          deliveryAddress: cleanAddress,
+          pickupLat,
+          pickupLng,
+        });
 
         const customerName = customerMatch ? customerMatch[1].trim() : 'Customer';
         const customerPhone = phoneMatch ? phoneMatch[1].trim() : '';
@@ -170,6 +245,20 @@ export default function RiderScreen({ navigation, route }) {
         const deliveryFee = getOrderDeliveryFee(order);
         const totalAmount = getAuthoritativeOrderTotal(order);
         const dispatchStatus = getOrderDispatchStatus(order);
+        const distanceKm = resolveDeliveryDistanceKm({
+          notes,
+          customerLat,
+          customerLng,
+          deliveryAddress: cleanAddress,
+          restaurantSettings: restSettings,
+        });
+        const timing = resolveOrderTimingAndSla({
+          order,
+          dispatchStatus,
+          distanceKm,
+          slaMinutesOverride,
+        });
+
         const isExplicitOnline = /PAYMENT:\s*(ONLINE|UPI|PREPAID|RAZORPAY)/i.test(notes) ||
           ['upi', 'online', 'razorpay', 'card'].includes(String(order.payment_method || '').toLowerCase()) ||
           order.payment_status === 'customer_marked_paid';
@@ -194,6 +283,15 @@ export default function RiderScreen({ navigation, route }) {
           isCashHandedOver: notes.includes('CASH_HANDED_OVER'),
           deliveryFee,
           totalAmount,
+          distanceKm,
+          assignedAt: timing.assignedAt,
+          pickedUpAt: timing.pickedUpAt,
+          deliveredAt: timing.deliveredAt,
+          clockStarted: timing.clockStarted,
+          durationMinutes: timing.durationMinutes,
+          slaLimitMinutes: timing.slaLimitMinutes,
+          slaStatus: timing.slaStatus,
+          delayMinutes: timing.delayMinutes,
           rawTakeawayNotes: notes,
           customerName,
           customerPhone,
@@ -244,7 +342,7 @@ export default function RiderScreen({ navigation, route }) {
     };
 
     try {
-      let nextNotes = withUpdatedDispatchStatusNote(existingNotes, targetStatus);
+      let nextNotes = withUpdatedDispatchStatusNote(existingNotes, targetStatus, now);
       let orderUpdatePayload = {
         takeaway_notes: nextNotes,
         updated_at: now,
@@ -289,15 +387,33 @@ export default function RiderScreen({ navigation, route }) {
         };
       }
 
-      // Optimistic local state update for responsive UI
-      setOrders(prev => prev.map(o => o.id === orderId ? {
-        ...o,
-        dispatchStatus: targetStatus,
-        orderStatus: nextOrderStatus ?? o.orderStatus,
-        paymentStatus: nextPaymentStatus ?? o.paymentStatus,
-        rawTakeawayNotes: nextNotes,
-        updatedAt: now,
-      } : o));
+      // Optimistic local state update including timing + SLA recalc
+      setOrders(prev => prev.map(o => {
+        if (o.id !== orderId) return o;
+        const nextTiming = resolveOrderTimingAndSla({
+          order: {
+            created_at: o.createdAt,
+            updated_at: now,
+            completed_at: targetStatus === 'delivered' ? now : null,
+            status: nextOrderStatus ?? o.orderStatus,
+            takeaway_notes: nextNotes,
+          },
+          dispatchStatus: targetStatus,
+          distanceKm: o.distanceKm || 1,
+          slaMinutesOverride: Number(restaurantSettings?.delivery_sla_minutes || 0) > 0
+            ? Number(restaurantSettings.delivery_sla_minutes)
+            : null,
+        });
+        return {
+          ...o,
+          dispatchStatus: targetStatus,
+          orderStatus: nextOrderStatus ?? o.orderStatus,
+          paymentStatus: nextPaymentStatus ?? o.paymentStatus,
+          rawTakeawayNotes: nextNotes,
+          updatedAt: now,
+          ...nextTiming,
+        };
+      }));
 
       const { error: updateErr } = await supabase
         .from('orders')
@@ -317,17 +433,16 @@ export default function RiderScreen({ navigation, route }) {
         } catch {}
       }
 
-      // Trigger server broadcast, KDS/Customer tracking sync, and WhatsApp notification
       syncServerDeliveryStatus(targetStatus);
 
       if (targetStatus === 'picked_up') {
-        showToast('Food picked up from kitchen. Tap Start Delivery when you depart.');
+        showToast('Picked up — delivery timer started');
       } else if (targetStatus === 'in_transit') {
-        showToast('Out for delivery! Customer can now track your ride.');
+        showToast('Out for delivery');
       } else if (targetStatus === 'arrived') {
-        showToast('Marked arrived at customer location!');
+        showToast('Marked at location');
       } else if (targetStatus === 'delivered') {
-        Alert.alert('Delivered', 'Order marked as successfully delivered to customer!');
+        Alert.alert('Delivered', 'Order marked as delivered.');
       }
 
       loadOrders();
@@ -339,7 +454,7 @@ export default function RiderScreen({ navigation, route }) {
         setActionLoading(prev => ({ ...prev, [orderId]: false }));
       }
     }
-  }, [orders, profile?.full_name, loadOrders, showToast]);
+  }, [orders, profile?.full_name, restaurantSettings, loadOrders, showToast]);
 
   const handleSignOut = useCallback(async () => {
     try {
@@ -363,9 +478,8 @@ export default function RiderScreen({ navigation, route }) {
   // 5. useEffect
   useEffect(() => {
     isMountedRef.current = true;
-    loadOrders();
+    loadOrders(false, historyRange);
 
-    // Real-time subscription to order status and advance ledger changes
     const channel = supabase
       .channel(`rider-delivery-${restaurantId}`)
       .on(
@@ -384,7 +498,6 @@ export default function RiderScreen({ navigation, route }) {
       )
       .subscribe();
 
-    // Lightweight background sync fallback when mobile radio switches networks
     const pollInterval = setInterval(() => {
       loadOrders(false);
     }, 15000);
@@ -395,7 +508,7 @@ export default function RiderScreen({ navigation, route }) {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       supabase.removeChannel(channel);
     };
-  }, [loadOrders, restaurantId]);
+  }, [loadOrders, restaurantId, historyRange]);
 
   const renderOrderItem = ({ item }) => {
     const dispatchStatus = item.dispatchStatus || getOrderDispatchStatus({
@@ -405,83 +518,117 @@ export default function RiderScreen({ navigation, route }) {
     const stageMeta = DISPATCH_STAGE_META[dispatchStatus] || DISPATCH_STAGE_META.assigned;
     const isActionLoading = Boolean(actionLoading[item.id]);
     const deliverLabel = item.paymentStatus === 'paid' || !item.isCod
-      ? 'Confirm Delivered to Customer'
+      ? 'Mark Delivered'
       : `Collect ₹${formatRiderAmount(item.totalAmount)} Cash & Deliver`;
 
     const primaryStageButton =
       dispatchStatus === 'assigned'
         ? {
             nextStatus: 'picked_up',
-            label: 'Pick Up Food from Kitchen',
-            bgStyle: styles.pickupBtn,
-            icon: <MaterialCommunityIcons name="package-variant-closed" size={18} color="#ffffff" style={{ marginRight: 6 }} />,
+            label: 'Pick Up Food',
+            icon: <MaterialCommunityIcons name="package-variant-closed" size={16} color="#ffffff" style={{ marginRight: 6 }} />,
           }
         : dispatchStatus === 'picked_up'
         ? {
             nextStatus: 'in_transit',
             label: 'Start Delivery',
-            bgStyle: styles.transitBtn,
-            icon: <Ionicons name="navigate" size={18} color="#ffffff" style={{ marginRight: 6 }} />,
+            icon: <Ionicons name="navigate-outline" size={16} color="#ffffff" style={{ marginRight: 6 }} />,
           }
         : dispatchStatus === 'in_transit'
         ? {
             nextStatus: 'arrived',
-            label: 'Reached Customer Location',
-            bgStyle: styles.arrivedBtn,
-            icon: <Ionicons name="location" size={18} color="#ffffff" style={{ marginRight: 6 }} />,
+            label: 'At Location',
+            icon: <Ionicons name="location-outline" size={16} color="#ffffff" style={{ marginRight: 6 }} />,
           }
         : null;
+
+    const isDelayed = item.slaStatus === 'delayed';
+    const isCompletedCard = item.orderStatus === 'completed' || dispatchStatus === 'delivered';
 
     return (
       <View style={styles.card}>
         {/* Header */}
         <View style={styles.cardHeader}>
           <View style={styles.badgeRow}>
-            <Text style={styles.orderNumber}>#{item.orderNumber}</Text>
-            <View style={[styles.statusPill, { backgroundColor: stageMeta.bg, borderColor: stageMeta.border, borderWidth: 1 }]}>
-              <Text style={[styles.statusPillText, { color: stageMeta.text }]}>
-                {stageMeta.badge}
-              </Text>
+            <Text style={styles.orderNumber}>
+              {String(item.orderNumber).startsWith('#') ? item.orderNumber : `#${item.orderNumber}`}
+            </Text>
+            <View style={styles.statusPill}>
+              <Text style={styles.statusPillText}>{stageMeta.badge}</Text>
             </View>
+            <Text style={styles.distanceText}>
+              {item.distanceKm !== undefined ? `${item.distanceKm} km` : '--'}
+            </Text>
           </View>
+
           <View style={{ alignItems: 'flex-end' }}>
             <Text style={styles.orderAmount}>₹{formatRiderAmount(item.totalAmount)}</Text>
             <Text
               style={[
                 styles.paymentStatusText,
-                item.isCashHandedOver && { color: '#059669' },
-                !item.isCashHandedOver && (item.orderStatus === 'completed' || item.dispatchStatus === 'delivered') && item.isCod && { color: '#d97706' },
+                item.isCashHandedOver && { color: '#047857' },
+                !item.isCashHandedOver && isCompletedCard && item.isCod && { color: '#b45309' },
+                !isCompletedCard && item.paymentStatus !== 'paid' && item.isCod && { color: '#be123c' },
               ]}
             >
               {item.isCashHandedOver
-                ? 'Settled with Cashier'
-                : (item.orderStatus === 'completed' || item.dispatchStatus === 'delivered') && item.isCod
-                ? 'Cash with You'
+                ? 'Settled'
+                : isCompletedCard && item.isCod
+                ? 'COD Pending'
                 : item.paymentStatus === 'paid'
-                ? (item.isCod ? 'Cash Collected' : 'Prepaid Online')
+                ? (item.isCod ? 'Cash Paid' : 'Prepaid')
                 : item.isCod
                 ? 'Collect Cash'
-                : 'UPI Verify'}
+                : 'Verify UPI'}
             </Text>
           </View>
         </View>
 
-        {/* 4-Stage Visual Progress Strip (Active Deliveries) */}
+        {/* Order Timing, Distance & SLA Strip */}
+        <View style={styles.timingStrip}>
+          <View style={styles.timingLeft}>
+            <Text style={styles.timingMeta}>
+              Got {formatShortOrderTime(item.assignedAt, timezone)}
+              {item.clockStarted ? `  ·  Picked ${formatShortOrderTime(item.pickedUpAt, timezone)}` : ''}
+              {isCompletedCard && item.deliveredAt ? `  ·  Del ${formatShortOrderTime(item.deliveredAt, timezone)}` : ''}
+            </Text>
+          </View>
+          <View style={styles.timingRight}>
+            {item.clockStarted ? (
+              <Text style={[styles.slaText, isDelayed ? styles.slaDelayedText : styles.slaOnTimeText]}>
+                {item.durationMinutes ?? 0}m / {item.slaLimitMinutes ?? 20}m ·{' '}
+                {isDelayed
+                  ? `Delayed +${item.delayMinutes || 0}m`
+                  : isCompletedCard
+                  ? 'On Time'
+                  : 'On Track'}
+              </Text>
+            ) : (
+              <Text style={styles.slaWaitingText}>
+                SLA {item.slaLimitMinutes ?? 20}m after pickup
+              </Text>
+            )}
+          </View>
+        </View>
+
+        {/* Minimal Neutral Progress Strip (Active Deliveries) */}
         {tab === 'active' && (
           <View style={styles.progressBarRow}>
             {RIDER_PROGRESS_STAGES.map((stage, idx) => {
-              const isCompleted = stageMeta.rank > idx;
-              const isCurrent = stageMeta.rank === idx;
-              const barColor = isCompleted ? '#059669' : isCurrent ? stage.activeColor : '#e2e8f0';
-              const textColor = isCompleted ? '#047857' : isCurrent ? stage.activeColor : '#94a3b8';
+              const isDoneOrCurrent = stageMeta.rank >= idx;
               return (
                 <View key={stage.key} style={styles.progressStageCol}>
-                  <View style={[styles.progressStageTrack, { backgroundColor: barColor }]} />
+                  <View
+                    style={[
+                      styles.progressStageTrack,
+                      { backgroundColor: isDoneOrCurrent ? '#0f172a' : '#e2e8f0' },
+                    ]}
+                  />
                   <Text
                     numberOfLines={1}
                     style={[
                       styles.progressStageLabel,
-                      { color: textColor, fontWeight: isCompleted || isCurrent ? '700' : '500' },
+                      { color: isDoneOrCurrent ? '#0f172a' : '#94a3b8', fontWeight: isDoneOrCurrent ? '700' : '500' },
                     ]}
                   >
                     {stage.label}
@@ -495,7 +642,6 @@ export default function RiderScreen({ navigation, route }) {
         {/* Customer & Call */}
         <View style={styles.sectionBox}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.microLabel}>Customer</Text>
             <Text style={styles.customerName}>{item.customerName}</Text>
             {item.customerPhone ? <Text style={styles.customerPhone}>{item.customerPhone}</Text> : null}
           </View>
@@ -504,7 +650,7 @@ export default function RiderScreen({ navigation, route }) {
               style={styles.callButton}
               onPress={() => Linking.openURL(`tel:${item.customerPhone}`)}
             >
-              <Ionicons name="call" size={14} color="#fff" style={{ marginRight: 4 }} />
+              <Ionicons name="call-outline" size={14} color="#0f172a" style={{ marginRight: 4 }} />
               <Text style={styles.callButtonText}>Call</Text>
             </TouchableOpacity>
           ) : null}
@@ -512,36 +658,33 @@ export default function RiderScreen({ navigation, route }) {
 
         {/* Address & Navigation */}
         <View style={styles.addressBox}>
-          <View style={{ flexDirection: 'row', alignItems: 'flex-start', marginBottom: 10 }}>
-            <Ionicons name="location-sharp" size={16} color="#059669" style={{ marginRight: 6, marginTop: 2 }} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.microLabel}>Delivery Address</Text>
-              <Text style={styles.addressText}>{item.deliveryAddress}</Text>
-            </View>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', marginBottom: tab === 'active' ? 8 : 0 }}>
+            <Ionicons name="location-outline" size={15} color="#64748b" style={{ marginRight: 6, marginTop: 1 }} />
+            <Text style={[styles.addressText, { flex: 1 }]}>{item.deliveryAddress}</Text>
           </View>
 
-          <TouchableOpacity
-            style={styles.navButton}
-            onPress={() => {
-              // Use geo: URI so Android opens Google Maps app natively, not browser
-              const lat = item.customerLat;
-              const lng = item.customerLng;
-              const label = encodeURIComponent(item.deliveryAddress || 'Customer Location');
-              const geoUrl = `geo:${lat},${lng}?q=${lat},${lng}(${label})`;
-              const mapsUrl = `https://maps.google.com/?q=${lat},${lng}`;
-              Linking.canOpenURL(geoUrl)
-                .then(supported => Linking.openURL(supported ? geoUrl : mapsUrl))
-                .catch(() => Linking.openURL(mapsUrl));
-            }}
-          >
-            <Ionicons name="navigate" size={16} color="#4338ca" style={{ marginRight: 6 }} />
-            <Text style={styles.navButtonText}>Navigate to Customer</Text>
-          </TouchableOpacity>
+          {tab === 'active' && (
+            <TouchableOpacity
+              style={styles.navButton}
+              onPress={() => {
+                const lat = item.customerLat;
+                const lng = item.customerLng;
+                const label = encodeURIComponent(item.deliveryAddress || 'Customer Location');
+                const geoUrl = `geo:${lat},${lng}?q=${lat},${lng}(${label})`;
+                const mapsUrl = `https://maps.google.com/?q=${lat},${lng}`;
+                Linking.canOpenURL(geoUrl)
+                  .then(supported => Linking.openURL(supported ? geoUrl : mapsUrl))
+                  .catch(() => Linking.openURL(mapsUrl));
+              }}
+            >
+              <Ionicons name="navigate-outline" size={15} color="#0f172a" style={{ marginRight: 6 }} />
+              <Text style={styles.navButtonText}>Navigate</Text>
+            </TouchableOpacity>
+          )}
         </View>
 
-        {/* Items Summary */}
+        {/* Compact Items Summary */}
         <View style={styles.itemsBox}>
-          <Text style={styles.microLabel}>Order Items</Text>
           {item.items.map((it, idx) => (
             <View key={idx} style={styles.itemRow}>
               <Text style={styles.itemText}>
@@ -559,14 +702,14 @@ export default function RiderScreen({ navigation, route }) {
               <>
                 {taxAndCharges > 0.05 && (
                   <View style={styles.itemRow}>
-                    <Text style={styles.itemPrice}>Taxes & Charges</Text>
+                    <Text style={styles.itemPrice}>Taxes</Text>
                     <Text style={styles.itemPrice}>₹{formatRiderAmount(taxAndCharges)}</Text>
                   </View>
                 )}
                 {fee > 0 && (
                   <View style={styles.itemRow}>
-                    <Text style={[styles.itemPrice, { color: '#b45309', fontWeight: '700' }]}>Delivery Fee</Text>
-                    <Text style={[styles.itemPrice, { color: '#b45309', fontWeight: '700' }]}>₹{formatRiderAmount(fee)}</Text>
+                    <Text style={styles.itemFeeText}>Delivery Fee</Text>
+                    <Text style={styles.itemFeeText}>₹{formatRiderAmount(fee)}</Text>
                   </View>
                 )}
               </>
@@ -579,7 +722,7 @@ export default function RiderScreen({ navigation, route }) {
           <View style={styles.actionsStack}>
             {primaryStageButton && (
               <TouchableOpacity
-                style={[styles.actionBtn, primaryStageButton.bgStyle]}
+                style={[styles.actionBtn, styles.primaryCtaBtn]}
                 disabled={isActionLoading}
                 onPress={() => handleUpdateStatus(item.id, primaryStageButton.nextStatus)}
               >
@@ -597,7 +740,7 @@ export default function RiderScreen({ navigation, route }) {
             <TouchableOpacity
               style={[
                 styles.actionBtn,
-                primaryStageButton ? styles.quickDeliveredBtn : styles.deliveredBtn,
+                primaryStageButton ? styles.secondaryOutlineBtn : styles.primaryCtaBtn,
               ]}
               disabled={isActionLoading}
               onPress={() => handleUpdateStatus(item.id, 'delivered')}
@@ -607,12 +750,12 @@ export default function RiderScreen({ navigation, route }) {
               ) : (
                 <>
                   <Ionicons
-                    name="checkmark-circle"
-                    size={18}
-                    color={primaryStageButton ? '#047857' : '#ffffff'}
+                    name="checkmark-circle-outline"
+                    size={16}
+                    color={primaryStageButton ? '#0f172a' : '#ffffff'}
                     style={{ marginRight: 6 }}
                   />
-                  <Text style={primaryStageButton ? styles.quickDeliveredBtnText : styles.actionBtnText}>
+                  <Text style={primaryStageButton ? styles.secondaryOutlineBtnText : styles.actionBtnText}>
                     {deliverLabel}
                   </Text>
                 </>
@@ -628,21 +771,13 @@ export default function RiderScreen({ navigation, route }) {
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
 
-      {/* Header (Clean Light Theme) */}
+      {/* Minimal Header */}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
-          <View style={styles.avatarBox}>
-            <MaterialCommunityIcons name="motorbike" size={24} color="#059669" />
-          </View>
-          <View>
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <Text style={styles.headerTitle}>{profile?.full_name || 'In-House Rider'}</Text>
-              <View style={styles.dutyPill}>
-                <View style={styles.dutyDot} />
-                <Text style={styles.dutyText}>On Duty</Text>
-              </View>
-            </View>
-            <Text style={styles.headerSubtitle}>Hyperlocal Delivery Fleet</Text>
+          <Text style={styles.headerTitle}>{profile?.full_name || 'In-House Rider'}</Text>
+          <View style={styles.dutyPill}>
+            <View style={styles.dutyDot} />
+            <Text style={styles.dutyText}>On Duty</Text>
           </View>
         </View>
 
@@ -652,35 +787,28 @@ export default function RiderScreen({ navigation, route }) {
             onPress={() => loadOrders(true)}
             disabled={refreshing}
           >
-            <Ionicons name="refresh" size={19} color={refreshing ? '#059669' : '#64748b'} />
+            <Ionicons name="refresh" size={18} color="#475569" />
           </TouchableOpacity>
-          <TouchableOpacity style={styles.logoutBtn} onPress={handleSignOut}>
-            <Ionicons name="log-out-outline" size={20} color="#64748b" />
+          <TouchableOpacity style={styles.headerIconBtn} onPress={handleSignOut}>
+            <Ionicons name="log-out-outline" size={18} color="#475569" />
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* Non-blocking Status Toast */}
+      {/* Subtle Toast */}
       {toastMsg ? (
         <View style={styles.toastBanner}>
-          <Ionicons name="checkmark-circle" size={16} color="#059669" style={{ marginRight: 8 }} />
           <Text style={styles.toastText}>{toastMsg}</Text>
         </View>
       ) : null}
 
-      {/* Total Floating Cash & Separate Advance Card */}
+      {/* Minimal Floating Cash & Advance Card */}
       <View style={styles.floatingCard}>
         <View style={styles.floatingHeaderRow}>
-          <View style={styles.floatingTitleGroup}>
-            <View style={styles.floatingLabelRow}>
-              <Ionicons name="wallet-outline" size={14} color="#047857" />
-              <Text style={styles.floatingEyebrow}>TOTAL FLOATING CASH WITH YOU</Text>
-            </View>
+          <View>
+            <Text style={styles.floatingEyebrow}>FLOATING CASH</Text>
             <Text style={styles.floatingTotalValue}>
               ₹{formatRiderAmount(floatingSummary.totalCashInHand)}
-            </Text>
-            <Text style={styles.floatingSubtext}>
-              COD cash + unsettled advance with you
             </Text>
           </View>
           <View style={styles.floatingCountBadge}>
@@ -692,25 +820,13 @@ export default function RiderScreen({ navigation, route }) {
 
         <View style={styles.floatingMetricsRow}>
           <View style={styles.floatingMetricBox}>
-            <Text style={styles.floatingMetricLabel}>COD Cash</Text>
+            <Text style={styles.floatingMetricLabel}>COD</Text>
             <Text style={styles.floatingMetricValue}>
               ₹{formatRiderAmount(floatingSummary.codCashInHand)}
             </Text>
           </View>
-          <View
-            style={[
-              styles.floatingMetricBox,
-              floatingSummary.advanceInHand > 0 && styles.floatingMetricBoxAdvance,
-            ]}
-          >
-            <Text
-              style={[
-                styles.floatingMetricLabel,
-                floatingSummary.advanceInHand > 0 && { color: '#92400e' },
-              ]}
-            >
-              Advance Given
-            </Text>
+          <View style={styles.floatingMetricBox}>
+            <Text style={styles.floatingMetricLabel}>Advance</Text>
             <Text
               style={[
                 styles.floatingMetricValue,
@@ -721,8 +837,8 @@ export default function RiderScreen({ navigation, route }) {
             </Text>
           </View>
           <View style={styles.floatingMetricBox}>
-            <Text style={styles.floatingMetricLabel}>Settled Today</Text>
-            <Text style={[styles.floatingMetricValue, { color: '#059669' }]}>
+            <Text style={styles.floatingMetricLabel}>Settled</Text>
+            <Text style={styles.floatingMetricValue}>
               ₹{formatRiderAmount(floatingSummary.totalHandedOver)}
             </Text>
           </View>
@@ -730,17 +846,11 @@ export default function RiderScreen({ navigation, route }) {
 
         {floatingSummary.pendingAdvances.length > 0 ? (
           <View style={styles.floatingAdvancesList}>
-            <Text style={styles.floatingAdvancesHeader}>ACTIVE ADVANCE GIVEN TO YOU</Text>
             {floatingSummary.pendingAdvances.map((adv, idx) => (
               <View key={adv.id || String(idx)} style={styles.floatingAdvanceRow}>
-                <View style={{ flex: 1, marginRight: 8 }}>
-                  <Text style={styles.floatingAdvanceNote} numberOfLines={1}>
-                    {adv.note || 'Change Float'}
-                  </Text>
-                  <Text style={styles.floatingAdvanceMeta} numberOfLines={1}>
-                    Given by {adv.givenBy || 'Desk'}
-                  </Text>
-                </View>
+                <Text style={styles.floatingAdvanceNote} numberOfLines={1}>
+                  Advance: {adv.note || 'Float'} ({adv.givenBy || 'Desk'})
+                </Text>
                 <Text style={styles.floatingAdvanceAmount}>
                   ₹{formatRiderAmount(adv.amount)}
                 </Text>
@@ -750,6 +860,32 @@ export default function RiderScreen({ navigation, route }) {
         ) : null}
       </View>
 
+      {/* History Range Filter & On-Time / Delayed Summary */}
+      <View style={styles.filterBarCard}>
+        <View style={styles.filterChipsRow}>
+          {HISTORY_RANGES.map(opt => {
+            const active = historyRange === opt.key;
+            return (
+              <TouchableOpacity
+                key={opt.key}
+                style={[styles.filterChip, active && styles.filterChipActive]}
+                onPress={() => setHistoryRange(opt.key)}
+              >
+                <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                  {opt.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+        <View style={styles.slaCountsRow}>
+          <Text style={styles.onTimeCountText}>On-Time: {slaSummary.onTimeCount}</Text>
+          <Text style={[styles.delayedCountText, slaSummary.delayedCount > 0 && { color: '#be123c' }]}>
+            Delayed: {slaSummary.delayedCount}
+          </Text>
+        </View>
+      </View>
+
       {/* Tab Switcher */}
       <View style={styles.tabContainer}>
         <TouchableOpacity
@@ -757,7 +893,7 @@ export default function RiderScreen({ navigation, route }) {
           onPress={() => setTab('active')}
         >
           <Text style={[styles.tabText, tab === 'active' && styles.tabTextActive]}>
-            Active Deliveries ({activeOrders.length})
+            Active ({activeOrders.length})
           </Text>
         </TouchableOpacity>
 
@@ -774,8 +910,8 @@ export default function RiderScreen({ navigation, route }) {
       {/* List */}
       {loading ? (
         <View style={styles.centerBox}>
-          <ActivityIndicator color="#059669" size="large" />
-          <Text style={styles.loadingText}>Syncing deliveries...</Text>
+          <ActivityIndicator color="#0f172a" size="large" />
+          <Text style={styles.loadingText}>Loading deliveries...</Text>
         </View>
       ) : (
         <FlatList
@@ -787,19 +923,14 @@ export default function RiderScreen({ navigation, route }) {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={() => loadOrders(true)}
-              tintColor="#059669"
+              tintColor="#0f172a"
             />
           }
           ListEmptyComponent={
             <View style={styles.emptyBox}>
-              <MaterialCommunityIcons name="package-variant" size={48} color="#cbd5e1" style={{ marginBottom: 12 }} />
+              <MaterialCommunityIcons name="package-variant" size={40} color="#cbd5e1" style={{ marginBottom: 8 }} />
               <Text style={styles.emptyTitle}>
-                {tab === 'active' ? 'No Active Deliveries Right Now' : 'No Delivered History Yet'}
-              </Text>
-              <Text style={styles.emptySubtitle}>
-                {tab === 'active'
-                  ? 'Orders assigned by kitchen will appear here automatically.'
-                  : 'Delivered orders will be archived here.'}
+                {tab === 'active' ? 'No active deliveries' : 'No delivered orders in selected range'}
               </Text>
             </View>
           }
@@ -812,14 +943,14 @@ export default function RiderScreen({ navigation, route }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f1f5f9',
+    backgroundColor: '#f8fafc',
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
     borderBottomWidth: 1,
     borderBottomColor: '#e2e8f0',
     backgroundColor: '#ffffff',
@@ -827,28 +958,20 @@ const styles = StyleSheet.create({
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-  },
-  avatarBox: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: '#d1fae5',
-    borderWidth: 1,
-    borderColor: '#a7f3d0',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
+    flex: 1,
   },
   headerTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#1e293b',
+    color: '#0f172a',
     marginRight: 8,
   },
   dutyPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#d1fae5',
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 12,
@@ -858,18 +981,12 @@ const styles = StyleSheet.create({
     height: 6,
     borderRadius: 3,
     backgroundColor: '#059669',
-    marginRight: 4,
+    marginRight: 5,
   },
   dutyText: {
     fontSize: 10,
-    fontWeight: '700',
-    color: '#065f46',
-    textTransform: 'uppercase',
-  },
-  headerSubtitle: {
-    fontSize: 11,
-    color: '#64748b',
-    marginTop: 2,
+    fontWeight: '600',
+    color: '#475569',
   },
   headerActions: {
     flexDirection: 'row',
@@ -878,90 +995,63 @@ const styles = StyleSheet.create({
   },
   headerIconBtn: {
     padding: 8,
-    borderRadius: 10,
-    backgroundColor: '#f1f5f9',
-  },
-  logoutBtn: {
-    padding: 8,
-    borderRadius: 10,
-    backgroundColor: '#f1f5f9',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    backgroundColor: '#ffffff',
   },
   toastBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
     marginHorizontal: 14,
-    marginTop: 10,
+    marginTop: 8,
     paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: '#ecfdf5',
-    borderWidth: 1,
-    borderColor: '#a7f3d0',
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: '#0f172a',
   },
   toastText: {
-    flex: 1,
     fontSize: 12,
     fontWeight: '600',
-    color: '#065f46',
+    color: '#ffffff',
   },
   floatingCard: {
     marginHorizontal: 14,
     marginTop: 10,
     padding: 12,
-    borderRadius: 16,
+    borderRadius: 12,
     backgroundColor: '#ffffff',
     borderWidth: 1,
-    borderColor: '#a7f3d0',
-    shadowColor: '#059669',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
-    elevation: 2,
+    borderColor: '#e2e8f0',
   },
   floatingHeaderRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    marginBottom: 10,
-  },
-  floatingTitleGroup: {
-    flex: 1,
-    marginRight: 8,
-  },
-  floatingLabelRow: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    justifyContent: 'space-between',
+    marginBottom: 8,
   },
   floatingEyebrow: {
     fontSize: 10,
-    fontWeight: '800',
+    fontWeight: '700',
     letterSpacing: 0.6,
-    color: '#047857',
+    color: '#64748b',
   },
   floatingTotalValue: {
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: '800',
     color: '#0f172a',
-    marginTop: 2,
-  },
-  floatingSubtext: {
-    fontSize: 11,
-    color: '#64748b',
     marginTop: 1,
   },
   floatingCountBadge: {
-    backgroundColor: '#ecfdf5',
+    backgroundColor: '#f8fafc',
     borderWidth: 1,
-    borderColor: '#a7f3d0',
+    borderColor: '#e2e8f0',
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 10,
+    borderRadius: 8,
   },
   floatingCountText: {
     fontSize: 11,
-    fontWeight: '700',
-    color: '#047857',
+    fontWeight: '600',
+    color: '#475569',
   },
   floatingMetricsRow: {
     flexDirection: 'row',
@@ -972,13 +1062,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#f8fafc',
     borderWidth: 1,
     borderColor: '#e2e8f0',
-    borderRadius: 10,
+    borderRadius: 8,
     paddingHorizontal: 8,
-    paddingVertical: 7,
-  },
-  floatingMetricBoxAdvance: {
-    backgroundColor: '#fffbeb',
-    borderColor: '#fde68a',
+    paddingVertical: 6,
   },
   floatingMetricLabel: {
     fontSize: 10,
@@ -986,71 +1072,109 @@ const styles = StyleSheet.create({
     color: '#64748b',
   },
   floatingMetricValue: {
-    fontSize: 14,
-    fontWeight: '800',
+    fontSize: 13,
+    fontWeight: '700',
     color: '#0f172a',
-    marginTop: 2,
+    marginTop: 1,
   },
   floatingAdvancesList: {
-    marginTop: 10,
+    marginTop: 8,
     paddingTop: 8,
     borderTopWidth: 1,
-    borderTopColor: '#e2e8f0',
-  },
-  floatingAdvancesHeader: {
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-    color: '#b45309',
-    marginBottom: 4,
+    borderTopColor: '#f1f5f9',
+    gap: 4,
   },
   floatingAdvanceRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#fffbeb',
+    backgroundColor: '#f8fafc',
     borderWidth: 1,
-    borderColor: '#fde68a',
+    borderColor: '#e2e8f0',
     borderRadius: 8,
     paddingHorizontal: 9,
-    paddingVertical: 6,
-    marginTop: 4,
+    paddingVertical: 5,
   },
   floatingAdvanceNote: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#78350f',
-  },
-  floatingAdvanceMeta: {
-    fontSize: 10,
-    color: '#92400e',
-    marginTop: 1,
+    flex: 1,
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#334155',
+    marginRight: 8,
   },
   floatingAdvanceAmount: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#b45309',
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0f172a',
+  },
+  filterBarCard: {
+    marginHorizontal: 14,
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  filterChipsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  filterChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: '#f1f5f9',
+  },
+  filterChipActive: {
+    backgroundColor: '#0f172a',
+  },
+  filterChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  filterChipTextActive: {
+    color: '#ffffff',
+  },
+  slaCountsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  onTimeCountText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#047857',
+  },
+  delayedCountText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#64748b',
   },
   tabContainer: {
     flexDirection: 'row',
-    margin: 14,
+    marginHorizontal: 14,
+    marginVertical: 10,
     backgroundColor: '#e2e8f0',
-    borderRadius: 14,
-    padding: 4,
+    borderRadius: 10,
+    padding: 3,
   },
   tabBtn: {
     flex: 1,
-    paddingVertical: 10,
+    paddingVertical: 8,
     alignItems: 'center',
-    borderRadius: 10,
+    borderRadius: 8,
   },
   tabBtnActive: {
     backgroundColor: '#ffffff',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 2,
   },
   tabText: {
     fontSize: 12,
@@ -1058,7 +1182,7 @@ const styles = StyleSheet.create({
     color: '#64748b',
   },
   tabTextActive: {
-    color: '#059669',
+    color: '#0f172a',
     fontWeight: '700',
   },
   listContent: {
@@ -1067,16 +1191,11 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: '#ffffff',
-    borderRadius: 16,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: '#e2e8f0',
-    padding: 14,
-    marginBottom: 14,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 1,
+    padding: 12,
+    marginBottom: 12,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -1084,8 +1203,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderBottomWidth: 1,
     borderBottomColor: '#f1f5f9',
-    paddingBottom: 10,
-    marginBottom: 10,
+    paddingBottom: 8,
+    marginBottom: 8,
   },
   badgeRow: {
     flex: 1,
@@ -1096,48 +1215,100 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   orderNumber: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#047857',
-    backgroundColor: '#d1fae5',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0f172a',
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
   },
   statusPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
   },
   statusPillText: {
     fontSize: 10,
-    fontWeight: '700',
+    fontWeight: '600',
+    color: '#334155',
+  },
+  distanceText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#475569',
   },
   orderAmount: {
     fontSize: 15,
     fontWeight: '800',
-    color: '#1e293b',
+    color: '#0f172a',
   },
   paymentStatusText: {
     fontSize: 10,
-    fontWeight: '700',
-    color: '#059669',
+    fontWeight: '600',
+    color: '#64748b',
     textTransform: 'uppercase',
+    marginTop: 1,
+  },
+  timingStrip: {
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    marginBottom: 8,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 4,
+  },
+  timingLeft: {
+    flexShrink: 1,
+  },
+  timingRight: {
+    flexShrink: 0,
+  },
+  timingMeta: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: '#475569',
+  },
+  slaText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  slaOnTimeText: {
+    color: '#047857',
+  },
+  slaDelayedText: {
+    color: '#be123c',
+  },
+  slaWaitingText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#64748b',
   },
   progressBarRow: {
     flexDirection: 'row',
     gap: 6,
-    marginBottom: 10,
+    marginBottom: 8,
   },
   progressStageCol: {
     flex: 1,
     alignItems: 'center',
   },
   progressStageTrack: {
-    height: 4,
+    height: 3,
     width: '100%',
-    borderRadius: 4,
-    marginBottom: 4,
+    borderRadius: 3,
+    marginBottom: 3,
   },
   progressStageLabel: {
     fontSize: 9,
@@ -1145,58 +1316,52 @@ const styles = StyleSheet.create({
   },
   sectionBox: {
     backgroundColor: '#f8fafc',
-    borderRadius: 12,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: '#f1f5f9',
-    padding: 10,
-    marginBottom: 8,
+    padding: 9,
+    marginBottom: 6,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
   addressBox: {
     backgroundColor: '#f8fafc',
-    borderRadius: 12,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: '#f1f5f9',
-    padding: 10,
-    marginBottom: 8,
-  },
-  microLabel: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: '#94a3b8',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: 2,
+    padding: 9,
+    marginBottom: 6,
   },
   customerName: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#1e293b',
+    color: '#0f172a',
   },
   customerPhone: {
-    fontSize: 12,
+    fontSize: 11,
     color: '#64748b',
     fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    marginTop: 2,
+    marginTop: 1,
   },
   callButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#059669',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 8,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 7,
   },
   callButtonText: {
     fontSize: 12,
-    fontWeight: '700',
-    color: '#ffffff',
+    fontWeight: '600',
+    color: '#0f172a',
   },
   addressText: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '500',
     color: '#334155',
     lineHeight: 16,
   },
@@ -1204,82 +1369,75 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#e0e7ff',
+    backgroundColor: '#ffffff',
     borderWidth: 1,
-    borderColor: '#c7d2fe',
-    borderRadius: 10,
-    paddingVertical: 8,
-    marginTop: 4,
+    borderColor: '#cbd5e1',
+    borderRadius: 8,
+    paddingVertical: 7,
   },
   navButtonText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#4338ca',
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#0f172a',
   },
   itemsBox: {
     backgroundColor: '#f8fafc',
-    borderRadius: 10,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: '#f1f5f9',
-    padding: 10,
-    marginBottom: 10,
+    padding: 9,
+    marginBottom: 8,
   },
   itemRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginTop: 4,
+    marginTop: 3,
   },
   itemText: {
     fontSize: 12,
-    color: '#475569',
+    color: '#334155',
   },
   itemQty: {
     fontWeight: '700',
-    color: '#059669',
+    color: '#0f172a',
   },
   itemPrice: {
     fontSize: 11,
     color: '#64748b',
   },
+  itemFeeText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#475569',
+  },
   actionsStack: {
-    marginTop: 8,
+    marginTop: 4,
     gap: 8,
   },
   actionBtn: {
-    borderRadius: 12,
-    paddingVertical: 12,
+    borderRadius: 9,
+    paddingVertical: 11,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
   },
-  pickupBtn: {
-    backgroundColor: '#f59e0b',
+  primaryCtaBtn: {
+    backgroundColor: '#0f172a',
   },
-  transitBtn: {
-    backgroundColor: '#2563eb',
-  },
-  arrivedBtn: {
-    backgroundColor: '#7c3aed',
-  },
-  deliveredBtn: {
-    backgroundColor: '#059669',
-  },
-  quickDeliveredBtn: {
-    backgroundColor: '#ecfdf5',
+  secondaryOutlineBtn: {
+    backgroundColor: '#ffffff',
     borderWidth: 1,
-    borderColor: '#a7f3d0',
+    borderColor: '#cbd5e1',
   },
   actionBtnText: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#ffffff',
-    textTransform: 'uppercase',
-  },
-  quickDeliveredBtnText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#047857',
-    textTransform: 'uppercase',
+    color: '#ffffff',
+  },
+  secondaryOutlineBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#0f172a',
   },
   centerBox: {
     flex: 1,
@@ -1293,21 +1451,14 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   emptyBox: {
-    paddingVertical: 60,
+    paddingVertical: 50,
     alignItems: 'center',
     paddingHorizontal: 20,
   },
   emptyTitle: {
-    color: '#334155',
-    fontSize: 15,
-    fontWeight: '700',
+    color: '#475569',
+    fontSize: 14,
+    fontWeight: '600',
     textAlign: 'center',
-  },
-  emptySubtitle: {
-    color: '#94a3b8',
-    fontSize: 12,
-    textAlign: 'center',
-    marginTop: 6,
-    lineHeight: 18,
   },
 });

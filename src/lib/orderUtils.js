@@ -288,15 +288,45 @@ export function getOrderDispatchStatus(order) {
   return best;
 }
 
-export function withUpdatedDispatchStatusNote(notes = '', nextStatus) {
+export function upsertTakeawayNoteTag(notes = '', key, value) {
+  const cleanKey = String(key || '').trim();
+  const re = new RegExp(`^${cleanKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:\\s*`, 'i');
   const cleaned = String(notes || '')
     .split('|')
     .map(part => part.trim())
-    .filter(part => part && !/^DISPATCH_STATUS:\s*/i.test(part));
-  if (nextStatus) {
-    cleaned.push(`DISPATCH_STATUS: ${nextStatus}`);
+    .filter(part => part && !re.test(part));
+  if (value !== undefined && value !== null && String(value).trim() !== '') {
+    cleaned.push(`${cleanKey}: ${String(value).trim()}`);
   }
   return cleaned.join(' | ');
+}
+
+export function extractTakeawayNoteTag(notes = '', key) {
+  const cleanKey = String(key || '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const m = String(notes || '').match(new RegExp(`(?:^|\\|)\\s*${cleanKey}:\\s*([^|]+)`, 'i'));
+  return m ? m[1].trim() : null;
+}
+
+export function withUpdatedDispatchStatusNote(notes = '', nextStatus, timestampIso) {
+  let updated = upsertTakeawayNoteTag(notes, 'DISPATCH_STATUS', nextStatus);
+  const nowIso = timestampIso || new Date().toISOString();
+  const st = String(nextStatus || '').toLowerCase();
+
+  if (st === 'assigned' && !extractTakeawayNoteTag(updated, 'ASSIGNED_AT')) {
+    updated = upsertTakeawayNoteTag(updated, 'ASSIGNED_AT', nowIso);
+  } else if (st === 'picked_up' && !extractTakeawayNoteTag(updated, 'PICKED_UP_AT')) {
+    updated = upsertTakeawayNoteTag(updated, 'PICKED_UP_AT', nowIso);
+  } else if (st === 'in_transit') {
+    if (!extractTakeawayNoteTag(updated, 'DEPARTED_AT')) {
+      updated = upsertTakeawayNoteTag(updated, 'DEPARTED_AT', nowIso);
+    }
+  } else if (st === 'arrived' && !extractTakeawayNoteTag(updated, 'ARRIVED_AT')) {
+    updated = upsertTakeawayNoteTag(updated, 'ARRIVED_AT', nowIso);
+  } else if (st === 'delivered' && !extractTakeawayNoteTag(updated, 'DELIVERED_AT')) {
+    updated = upsertTakeawayNoteTag(updated, 'DELIVERED_AT', nowIso);
+  }
+
+  return updated;
 }
 
 function roundMoney(v) {
@@ -424,4 +454,211 @@ export function calculateRiderFloatingSummary({ orders = [], restaurantSettings 
     pendingAdvancesCount,
     pendingAdvances,
   };
+}
+
+const DEFAULT_STORE_LAT = 24.593376;
+const DEFAULT_STORE_LNG = 73.705274;
+
+function calcHaversineKm(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function resolveDropCoordinates({ notes = '', customerLat = null, customerLng = null, deliveryAddress = '', pickupLat = DEFAULT_STORE_LAT, pickupLng = DEFAULT_STORE_LNG }) {
+  const gpsMatch = String(notes || '').match(/GPS:\s*(-?\d+\.?\d*)\s*,\s*(-?\d+\.?\d*)/);
+  let lat = gpsMatch ? parseFloat(gpsMatch[1]) : (Number.isFinite(Number(customerLat)) ? Number(customerLat) : null);
+  let lng = gpsMatch ? parseFloat(gpsMatch[2]) : (Number.isFinite(Number(customerLng)) ? Number(customerLng) : null);
+
+  if (!lat || !lng || (Math.abs(lat - pickupLat) < 0.0005 && Math.abs(lng - pickupLng) < 0.0005)) {
+    const addrLower = String(deliveryAddress || notes || '').toLowerCase();
+    if (addrLower.includes('coral shubh') || addrLower.includes('shubh coral')) {
+      lat = 24.62596;
+      lng = 73.70414;
+    } else if (addrLower.includes('bhuwana') || addrLower.includes('bhuvana')) {
+      lat = 24.6260;
+      lng = 73.7040;
+    } else if (addrLower.includes('swami nagar')) {
+      lat = 24.6160;
+      lng = 73.7040;
+    } else if (addrLower.includes('lodha') || addrLower.includes('court')) {
+      lat = 24.58743;
+      lng = 73.69654;
+    } else if (addrLower.includes('riddhi') || addrLower.includes('ridhi')) {
+      if (addrLower.includes('prabhat') || addrLower.includes('sec 5') || addrLower.includes('sector 5')) {
+        lat = 24.5618;
+        lng = 73.7235;
+      } else {
+        lat = 24.5937;
+        lng = 73.6937;
+      }
+    } else if (addrLower.includes('chetak')) {
+      lat = 24.5909;
+      lng = 73.6902;
+    } else if (addrLower.includes('shobhagpura') || addrLower.includes('sobhagpura')) {
+      lat = 24.6120;
+      lng = 73.7085;
+    } else {
+      lat = 24.6050;
+      lng = 73.7110;
+    }
+  }
+
+  return { lat, lng };
+}
+
+export function resolveDeliveryDistanceKm({ notes = '', customerLat = null, customerLng = null, deliveryAddress = '', restaurantSettings = null }) {
+  const tagged = Number(extractTakeawayNoteTag(notes, 'DISTANCE_KM'));
+  if (Number.isFinite(tagged) && tagged > 0) {
+    return Math.round(tagged * 10) / 10;
+  }
+
+  const pickupLat = Number(restaurantSettings?.geofence?.latitude ?? restaurantSettings?.attendo?.latitude ?? DEFAULT_STORE_LAT);
+  const pickupLng = Number(restaurantSettings?.geofence?.longitude ?? restaurantSettings?.attendo?.longitude ?? DEFAULT_STORE_LNG);
+  const { lat, lng } = resolveDropCoordinates({ notes, customerLat, customerLng, deliveryAddress, pickupLat, pickupLng });
+  const km = calcHaversineKm(pickupLat, pickupLng, lat, lng);
+  return Math.max(0.1, Math.round(km * 10) / 10);
+}
+
+function parseValidIso(val) {
+  if (!val) return null;
+  const ms = new Date(val).getTime();
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+/**
+ * Post-pickup delivery SLA timing:
+ * Clock starts when rider picks up the order (falling back to assigned / ready_at / accepted_at for history).
+ * SLA limit = max(20 min, ceil(distanceKm * 4) min) unless overridden in settings.
+ */
+export function resolveOrderTimingAndSla({ order = {}, dispatchStatus = 'assigned', distanceKm = 1, slaMinutesOverride = null, nowMs = Date.now() }) {
+  const notes = order.rawTakeawayNotes ?? order.takeaway_notes ?? '';
+  const batches = Array.isArray(order.order_batches) ? order.order_batches : (order.batches || []);
+  const firstBatch = batches[0] || {};
+
+  const assignedTag = parseValidIso(extractTakeawayNoteTag(notes, 'ASSIGNED_AT'));
+  const pickedTag = parseValidIso(extractTakeawayNoteTag(notes, 'PICKED_UP_AT'));
+  const departedTag = parseValidIso(extractTakeawayNoteTag(notes, 'DEPARTED_AT'));
+  const deliveredTag = parseValidIso(extractTakeawayNoteTag(notes, 'DELIVERED_AT'));
+
+  const batchReady = parseValidIso(firstBatch.ready_at);
+  const batchServed = parseValidIso(firstBatch.served_at);
+  const batchCompleted = parseValidIso(firstBatch.completed_at);
+
+  const isCompleted = order.status === 'completed' || order.orderStatus === 'completed' || dispatchStatus === 'delivered';
+  const deliveredAt = isCompleted
+    ? (deliveredTag || parseValidIso(order.completed_at) || batchCompleted || parseValidIso(order.updated_at || order.updatedAt))
+    : null;
+  const deliveredMs = deliveredAt ? new Date(deliveredAt).getTime() : null;
+
+  const assignedAt = assignedTag || pickedTag || batchReady || parseValidIso(order.accepted_at) || parseValidIso(order.created_at || order.createdAt);
+
+  // Pick up time starts SLA clock; for legacy orders missing PICKED_UP_AT ensure start <= deliveredAt
+  const pickupCandidates = [
+    pickedTag,
+    departedTag,
+    assignedTag,
+    batchReady,
+    batchServed,
+    parseValidIso(order.accepted_at),
+    parseValidIso(order.created_at || order.createdAt),
+  ].filter(Boolean);
+
+  let pickedUpAt = pickupCandidates[0] || assignedAt;
+  if (deliveredMs) {
+    const validPreDelivery = pickupCandidates.find(ts => new Date(ts).getTime() <= deliveredMs);
+    if (validPreDelivery) pickedUpAt = validPreDelivery;
+  }
+
+  const slaLimitMinutes = (Number(slaMinutesOverride) > 0)
+    ? Math.round(Number(slaMinutesOverride))
+    : Math.max(20, Math.ceil((Number(distanceKm) || 0) * 4));
+
+  const pickedMs = pickedUpAt ? new Date(pickedUpAt).getTime() : null;
+  const clockStarted = Boolean(
+    isCompleted ||
+    pickedTag ||
+    departedTag ||
+    ['picked_up', 'in_transit', 'arrived', 'delivered'].includes(String(dispatchStatus || '').toLowerCase())
+  );
+
+  let durationMinutes = null;
+  if (deliveredMs && pickedMs) {
+    durationMinutes = Math.max(1, Math.round((deliveredMs - pickedMs) / 60000));
+  } else if (clockStarted && pickedMs) {
+    durationMinutes = Math.max(0, Math.round((nowMs - pickedMs) / 60000));
+  }
+
+  let delayMinutes = 0;
+  let slaStatus = 'waiting_pickup';
+  if (isCompleted && durationMinutes !== null) {
+    delayMinutes = Math.max(0, durationMinutes - slaLimitMinutes);
+    slaStatus = delayMinutes > 0 ? 'delayed' : 'on_time';
+  } else if (clockStarted && durationMinutes !== null) {
+    delayMinutes = Math.max(0, durationMinutes - slaLimitMinutes);
+    slaStatus = delayMinutes > 0 ? 'delayed' : 'on_track';
+  }
+
+  return {
+    assignedAt,
+    pickedUpAt,
+    deliveredAt,
+    clockStarted,
+    durationMinutes,
+    slaLimitMinutes,
+    slaStatus,
+    delayMinutes,
+  };
+}
+
+export function getHistoryRangeWindow(preset = 'today', timeZone = 'Asia/Kolkata') {
+  const validPreset = ['today', '7d', '30d', '90d', '1y'].includes(preset) ? preset : 'today';
+  const daysBack = validPreset === '7d' ? 6 : validPreset === '30d' ? 29 : validPreset === '90d' ? 89 : validPreset === '1y' ? 364 : 0;
+
+  const todayStr = getTodayDateString(timeZone);
+  const { endIso } = getDayRangeInTimezone(todayStr, timeZone);
+
+  if (daysBack === 0) {
+    const { startIso } = getDayRangeInTimezone(todayStr, timeZone);
+    return { preset: validPreset, startIso, endIso };
+  }
+
+  const [y, m, d] = todayStr.split('-').map(Number);
+  const startDateUtc = new Date(Date.UTC(y, m - 1, d - daysBack, 12, 0, 0));
+  const startDateStr = startDateUtc.toISOString().slice(0, 10);
+  const { startIso } = getDayRangeInTimezone(startDateStr, timeZone);
+
+  return { preset: validPreset, startIso, endIso };
+}
+
+export function formatShortOrderTime(isoStr, timeZone = 'Asia/Kolkata') {
+  if (!isoStr) return '--';
+  const dt = new Date(isoStr);
+  if (isNaN(dt.getTime())) return '--';
+  const todayStr = getTodayDateString(timeZone);
+  const { startIso, endIso } = getDayRangeInTimezone(todayStr, timeZone);
+  const ms = dt.getTime();
+  const isToday = ms >= new Date(startIso).getTime() && ms <= new Date(endIso).getTime();
+
+  try {
+    const timePart = new Intl.DateTimeFormat('en-IN', {
+      timeZone,
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    }).format(dt);
+    if (isToday) return timePart;
+    const datePart = new Intl.DateTimeFormat('en-IN', {
+      timeZone,
+      day: 'numeric',
+      month: 'short',
+    }).format(dt);
+    return `${datePart}, ${timePart}`;
+  } catch {
+    return `${dt.getHours()}:${String(dt.getMinutes()).padStart(2, '0')}`;
+  }
 }
