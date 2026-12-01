@@ -1,3 +1,5 @@
+import { getTodayDateString, getDayRangeInTimezone } from './timestamp';
+
 /**
  * SmartDine Mobile Order Utilities
  * Mirrors the unified logic of packages/core/orders.ts for React Native Expo.
@@ -295,4 +297,131 @@ export function withUpdatedDispatchStatusNote(notes = '', nextStatus) {
     cleaned.push(`DISPATCH_STATUS: ${nextStatus}`);
   }
   return cleaned.join(' | ');
+}
+
+function roundMoney(v) {
+  return Math.round(Number(v || 0) * 100) / 100;
+}
+
+export function calculateRiderFloatingSummary({ orders = [], restaurantSettings = null, profile = null }) {
+  const timezone = restaurantSettings?.timezone || 'Asia/Kolkata';
+  const todayStr = getTodayDateString(timezone);
+  const { startIso, endIso } = getDayRangeInTimezone(todayStr, timezone);
+  const startMs = new Date(startIso).getTime();
+  const endMs = new Date(endIso).getTime();
+
+  const staffMeta = restaurantSettings?.staff_metadata || {};
+  const activeRiders = Object.values(staffMeta).filter(s => s && s.role === 'rider' && s.is_active !== false);
+  const isSingleRider = activeRiders.length <= 1;
+
+  const aliases = new Set();
+  const addAlias = (v) => {
+    if (typeof v === 'string' && v.trim()) aliases.add(v.trim().toLowerCase());
+  };
+  addAlias(profile?.full_name);
+  addAlias(profile?.name);
+  addAlias(profile?.email);
+  if (profile?.id && staffMeta[profile.id]) {
+    addAlias(staffMeta[profile.id].full_name);
+    addAlias(staffMeta[profile.id].name);
+    addAlias(staffMeta[profile.id].email);
+  }
+  if (isSingleRider) {
+    addAlias('in-house rider');
+    addAlias('deepak soni (bistro rider)');
+    if (activeRiders[0]) {
+      addAlias(activeRiders[0].full_name);
+      addAlias(activeRiders[0].name);
+    }
+  }
+
+  let codCashInHand = 0;
+  let codHandedOver = 0;
+  let pendingOrdersCount = 0;
+
+  for (const ord of orders || []) {
+    if (!ord) continue;
+    const status = ord.orderStatus ?? ord.status;
+    if (status === 'cancelled') continue;
+    if (status !== 'completed') continue;
+
+    const createdMs = new Date(ord.createdAt ?? ord.created_at ?? 0).getTime();
+    if (!Number.isFinite(createdMs) || createdMs < startMs || createdMs > endMs) continue;
+
+    const notes = String(ord.rawTakeawayNotes ?? ord.takeaway_notes ?? '');
+    const method = String(ord.paymentMethod ?? ord.payment_method ?? '').toLowerCase().trim();
+    const isExplicitOnline = ['upi', 'card', 'online', 'razorpay', 'split'].includes(method) ||
+      (/PAYMENT:\s*(?:UPI|ONLINE|RAZORPAY|CARD)/i.test(notes) && method !== 'cash');
+    if (isExplicitOnline) continue;
+
+    const isCash = Boolean(ord.isCod) ||
+      method === 'cash' ||
+      notes.includes('PAYMENT: COD') ||
+      notes.includes('PAYMENT_METHOD: Cash') ||
+      notes.includes('CASH_COLLECTED_BY:');
+    if (!isCash) continue;
+
+    const collectorMatch = notes.match(/CASH_COLLECTED_BY:\s*([^|\[]+)/i);
+    const collectorName = collectorMatch ? collectorMatch[1].trim().toLowerCase() : '';
+    const matchesRider = isSingleRider || !collectorName || aliases.has(collectorName);
+    if (!matchesRider) continue;
+
+    const amt = roundMoney(
+      ord.totalAmount !== undefined
+        ? Number(ord.totalAmount)
+        : getAuthoritativeOrderTotal(ord)
+    );
+    const isHandedOver = notes.includes('CASH_HANDED_OVER');
+    if (isHandedOver) {
+      codHandedOver = roundMoney(codHandedOver + amt);
+    } else {
+      codCashInHand = roundMoney(codCashInHand + amt);
+      pendingOrdersCount += 1;
+    }
+  }
+
+  const rawAdvances = Array.isArray(restaurantSettings?.rider_advances)
+    ? restaurantSettings.rider_advances
+    : [];
+
+  let advanceInHand = 0;
+  let advanceSettled = 0;
+  let pendingAdvancesCount = 0;
+  const pendingAdvances = [];
+
+  for (const adv of rawAdvances) {
+    if (!adv || Number(adv.amount) <= 0) continue;
+    const bDate = String(adv.businessDate || '');
+    const isPendingCarryOver = adv.status === 'pending' && bDate <= todayStr;
+    const isTodayRecord = bDate === todayStr;
+    if (!isPendingCarryOver && !isTodayRecord) continue;
+
+    const advNameNorm = String(adv.riderName || '').trim().toLowerCase();
+    const matchesRider =
+      (profile?.id && adv.riderId === profile.id) ||
+      (advNameNorm && aliases.has(advNameNorm)) ||
+      (isSingleRider && !adv.riderId);
+    if (!matchesRider) continue;
+
+    const amt = roundMoney(Number(adv.amount));
+    if (adv.status === 'pending') {
+      advanceInHand = roundMoney(advanceInHand + amt);
+      pendingAdvancesCount += 1;
+      pendingAdvances.push({ ...adv, amount: amt });
+    } else if (adv.status === 'settled' && isTodayRecord) {
+      advanceSettled = roundMoney(advanceSettled + amt);
+    }
+  }
+
+  return {
+    codCashInHand,
+    codHandedOver,
+    advanceInHand,
+    advanceSettled,
+    totalCashInHand: roundMoney(codCashInHand + advanceInHand),
+    totalHandedOver: roundMoney(codHandedOver + advanceSettled),
+    pendingOrdersCount,
+    pendingAdvancesCount,
+    pendingAdvances,
+  };
 }

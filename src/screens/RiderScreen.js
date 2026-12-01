@@ -22,6 +22,7 @@ import {
   getOrderDeliveryFee,
   getOrderDispatchStatus,
   withUpdatedDispatchStatusNote,
+  calculateRiderFloatingSummary,
 } from '../lib/orderUtils';
 
 const RIDER_PROGRESS_STAGES = [
@@ -91,6 +92,7 @@ export default function RiderScreen({ navigation, route }) {
   const [tab, setTab] = useState('active'); // 'active' | 'completed'
   const [actionLoading, setActionLoading] = useState({});
   const [toastMsg, setToastMsg] = useState(null);
+  const [restaurantSettings, setRestaurantSettings] = useState(null);
 
   // 2. useRef
   const isMountedRef = useRef(true);
@@ -105,6 +107,10 @@ export default function RiderScreen({ navigation, route }) {
     return orders.filter(o => o.orderStatus === 'completed' || o.dispatchStatus === 'delivered');
   }, [orders]);
 
+  const floatingSummary = useMemo(() => {
+    return calculateRiderFloatingSummary({ orders, restaurantSettings, profile });
+  }, [orders, restaurantSettings, profile]);
+
   // 4. useCallback
   const showToast = useCallback((message) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -117,14 +123,26 @@ export default function RiderScreen({ navigation, route }) {
   const loadOrders = useCallback(async (isPullToRefresh = false) => {
     if (isPullToRefresh) setRefreshing(true);
     try {
-      // 1. Fetch recent delivery orders (include grand_total and breakdown so delivery fee is always reflected)
-      const { data: rawOrders, error } = await supabase
-        .from('orders')
-        .select('id, order_type, table_name, status, payment_status, payment_method, subtotal, gst, tax_total, service_charge, discount_total, total, grand_total, takeaway_notes, special_instructions, created_at, updated_at, order_items(id, menu_item_name, price, quantity)')
-        .eq('restaurant_id', restaurantId)
-        .or('order_type.eq.delivery,takeaway_notes.ilike.%[DELIVERY]%')
-        .order('created_at', { ascending: false })
-        .limit(30);
+      // 1. Fetch recent delivery orders + restaurant advance ledger settings
+      const [ordersRes, restRes] = await Promise.all([
+        supabase
+          .from('orders')
+          .select('id, order_type, table_name, status, payment_status, payment_method, subtotal, gst, tax_total, service_charge, discount_total, total, grand_total, takeaway_notes, special_instructions, created_at, updated_at, order_items(id, menu_item_name, price, quantity)')
+          .eq('restaurant_id', restaurantId)
+          .or('order_type.eq.delivery,takeaway_notes.ilike.%[DELIVERY]%')
+          .order('created_at', { ascending: false })
+          .limit(60),
+        supabase
+          .from('restaurants')
+          .select('name, settings')
+          .eq('id', restaurantId)
+          .maybeSingle(),
+      ]);
+
+      const { data: rawOrders, error } = ordersRes;
+      if (isMountedRef.current && restRes?.data) {
+        setRestaurantSettings(restRes.data.settings || null);
+      }
 
       if (error) {
         console.log('[RiderScreen] Fetch error:', error.message);
@@ -173,6 +191,7 @@ export default function RiderScreen({ navigation, route }) {
           paymentStatus: order.payment_status,
           paymentMethod: order.payment_method || null,
           isCod,
+          isCashHandedOver: notes.includes('CASH_HANDED_OVER'),
           deliveryFee,
           totalAmount,
           rawTakeawayNotes: notes,
@@ -346,12 +365,19 @@ export default function RiderScreen({ navigation, route }) {
     isMountedRef.current = true;
     loadOrders();
 
-    // Real-time subscription to order status changes
+    // Real-time subscription to order status and advance ledger changes
     const channel = supabase
       .channel(`rider-delivery-${restaurantId}`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'orders', filter: `restaurant_id=eq.${restaurantId}` },
+        () => {
+          loadOrders();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'restaurants', filter: `id=eq.${restaurantId}` },
         () => {
           loadOrders();
         }
@@ -420,9 +446,19 @@ export default function RiderScreen({ navigation, route }) {
           </View>
           <View style={{ alignItems: 'flex-end' }}>
             <Text style={styles.orderAmount}>₹{formatRiderAmount(item.totalAmount)}</Text>
-            <Text style={styles.paymentStatusText}>
-              {item.paymentStatus === 'paid'
-                ? (item.isCod ? 'Cash Collected' : 'Prepaid UPI')
+            <Text
+              style={[
+                styles.paymentStatusText,
+                item.isCashHandedOver && { color: '#059669' },
+                !item.isCashHandedOver && (item.orderStatus === 'completed' || item.dispatchStatus === 'delivered') && item.isCod && { color: '#d97706' },
+              ]}
+            >
+              {item.isCashHandedOver
+                ? 'Settled with Cashier'
+                : (item.orderStatus === 'completed' || item.dispatchStatus === 'delivered') && item.isCod
+                ? 'Cash with You'
+                : item.paymentStatus === 'paid'
+                ? (item.isCod ? 'Cash Collected' : 'Prepaid Online')
                 : item.isCod
                 ? 'Collect Cash'
                 : 'UPI Verify'}
@@ -632,6 +668,88 @@ export default function RiderScreen({ navigation, route }) {
         </View>
       ) : null}
 
+      {/* Total Floating Cash & Separate Advance Card */}
+      <View style={styles.floatingCard}>
+        <View style={styles.floatingHeaderRow}>
+          <View style={styles.floatingTitleGroup}>
+            <View style={styles.floatingLabelRow}>
+              <Ionicons name="wallet-outline" size={14} color="#047857" />
+              <Text style={styles.floatingEyebrow}>TOTAL FLOATING CASH WITH YOU</Text>
+            </View>
+            <Text style={styles.floatingTotalValue}>
+              ₹{formatRiderAmount(floatingSummary.totalCashInHand)}
+            </Text>
+            <Text style={styles.floatingSubtext}>
+              COD cash + unsettled advance with you
+            </Text>
+          </View>
+          <View style={styles.floatingCountBadge}>
+            <Text style={styles.floatingCountText}>
+              {floatingSummary.pendingOrdersCount} COD · {floatingSummary.pendingAdvancesCount} Adv
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.floatingMetricsRow}>
+          <View style={styles.floatingMetricBox}>
+            <Text style={styles.floatingMetricLabel}>COD Cash</Text>
+            <Text style={styles.floatingMetricValue}>
+              ₹{formatRiderAmount(floatingSummary.codCashInHand)}
+            </Text>
+          </View>
+          <View
+            style={[
+              styles.floatingMetricBox,
+              floatingSummary.advanceInHand > 0 && styles.floatingMetricBoxAdvance,
+            ]}
+          >
+            <Text
+              style={[
+                styles.floatingMetricLabel,
+                floatingSummary.advanceInHand > 0 && { color: '#92400e' },
+              ]}
+            >
+              Advance Given
+            </Text>
+            <Text
+              style={[
+                styles.floatingMetricValue,
+                floatingSummary.advanceInHand > 0 && { color: '#b45309' },
+              ]}
+            >
+              ₹{formatRiderAmount(floatingSummary.advanceInHand)}
+            </Text>
+          </View>
+          <View style={styles.floatingMetricBox}>
+            <Text style={styles.floatingMetricLabel}>Settled Today</Text>
+            <Text style={[styles.floatingMetricValue, { color: '#059669' }]}>
+              ₹{formatRiderAmount(floatingSummary.totalHandedOver)}
+            </Text>
+          </View>
+        </View>
+
+        {floatingSummary.pendingAdvances.length > 0 ? (
+          <View style={styles.floatingAdvancesList}>
+            <Text style={styles.floatingAdvancesHeader}>ACTIVE ADVANCE GIVEN TO YOU</Text>
+            {floatingSummary.pendingAdvances.map((adv, idx) => (
+              <View key={adv.id || String(idx)} style={styles.floatingAdvanceRow}>
+                <View style={{ flex: 1, marginRight: 8 }}>
+                  <Text style={styles.floatingAdvanceNote} numberOfLines={1}>
+                    {adv.note || 'Change Float'}
+                  </Text>
+                  <Text style={styles.floatingAdvanceMeta} numberOfLines={1}>
+                    Given by {adv.givenBy || 'Desk'}
+                  </Text>
+                </View>
+                <Text style={styles.floatingAdvanceAmount}>
+                  ₹{formatRiderAmount(adv.amount)}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+      </View>
+
       {/* Tab Switcher */}
       <View style={styles.tabContainer}>
         <TouchableOpacity
@@ -785,6 +903,133 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: '#065f46',
+  },
+  floatingCard: {
+    marginHorizontal: 14,
+    marginTop: 10,
+    padding: 12,
+    borderRadius: 16,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#a7f3d0',
+    shadowColor: '#059669',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  floatingHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  floatingTitleGroup: {
+    flex: 1,
+    marginRight: 8,
+  },
+  floatingLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  floatingEyebrow: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+    color: '#047857',
+  },
+  floatingTotalValue: {
+    fontSize: 24,
+    fontWeight: '800',
+    color: '#0f172a',
+    marginTop: 2,
+  },
+  floatingSubtext: {
+    fontSize: 11,
+    color: '#64748b',
+    marginTop: 1,
+  },
+  floatingCountBadge: {
+    backgroundColor: '#ecfdf5',
+    borderWidth: 1,
+    borderColor: '#a7f3d0',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
+  floatingCountText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#047857',
+  },
+  floatingMetricsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  floatingMetricBox: {
+    flex: 1,
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 7,
+  },
+  floatingMetricBoxAdvance: {
+    backgroundColor: '#fffbeb',
+    borderColor: '#fde68a',
+  },
+  floatingMetricLabel: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#64748b',
+  },
+  floatingMetricValue: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0f172a',
+    marginTop: 2,
+  },
+  floatingAdvancesList: {
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#e2e8f0',
+  },
+  floatingAdvancesHeader: {
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+    color: '#b45309',
+    marginBottom: 4,
+  },
+  floatingAdvanceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#fffbeb',
+    borderWidth: 1,
+    borderColor: '#fde68a',
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    marginTop: 4,
+  },
+  floatingAdvanceNote: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#78350f',
+  },
+  floatingAdvanceMeta: {
+    fontSize: 10,
+    color: '#92400e',
+    marginTop: 1,
+  },
+  floatingAdvanceAmount: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#b45309',
   },
   tabContainer: {
     flexDirection: 'row',
