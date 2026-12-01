@@ -81,6 +81,9 @@ function getFormattedRiderOrderId(order) {
 }
 
 export default function RiderScreen({ navigation, route }) {
+  const profile = route?.params?.profile ?? {};
+  const restaurantId = profile?.restaurant_id || '655080e7-2b99-4dd2-b0ed-0329beaad81d';
+
   // 1. useState
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
