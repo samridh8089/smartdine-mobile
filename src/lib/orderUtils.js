@@ -307,6 +307,82 @@ export function extractTakeawayNoteTag(notes = '', key) {
   return m ? m[1].trim() : null;
 }
 
+export function formatAdvanceSourceLabel(source) {
+  switch (source) {
+    case 'carry_over': return 'Prev Day Carry-Over';
+    case 'petty_cash_safe': return 'Safe / Petty Cash';
+    case 'owner_pocket': return 'Owner Pocket';
+    case 'bank_account': return 'Bank';
+    case 'counter_drawer':
+    default:
+      return 'Counter Drawer';
+  }
+}
+
+export function formatAdvanceModeLabel(mode) {
+  switch (mode) {
+    case 'upi': return 'UPI';
+    case 'bank_transfer': return 'Bank';
+    case 'cash':
+    default:
+      return 'Cash';
+  }
+}
+
+export function doesOrderBelongToRider({ order, profile = null, restaurantSettings = null }) {
+  if (!order) return false;
+  const status = String(order.orderStatus ?? order.status ?? '').toLowerCase();
+  if (status === 'new' || status === 'cancelled') return false;
+
+  const notes = String(order.rawTakeawayNotes ?? order.takeaway_notes ?? '');
+  const assignedRiderId = extractTakeawayNoteTag(notes, 'RIDER_ID');
+  const assignedRiderName = extractTakeawayNoteTag(notes, 'RIDER') || extractTakeawayNoteTag(notes, 'CASH_COLLECTED_BY');
+
+  if (!assignedRiderId && (!assignedRiderName || assignedRiderName.toLowerCase() === 'unassigned')) {
+    return false;
+  }
+
+  const profileId = profile?.id ? String(profile.id).trim().toLowerCase() : null;
+  if (assignedRiderId) {
+    if (profileId && assignedRiderId.toLowerCase() === profileId) return true;
+    if (profileId) return false;
+  }
+
+  const staffMeta = restaurantSettings?.staff_metadata || {};
+  const activeRiders = Object.entries(staffMeta)
+    .filter(([, s]) => s && s.role === 'rider' && s.is_active !== false)
+    .map(([k, s]) => ({ id: String(s.id || k).toLowerCase(), ...s }));
+
+  const aliases = new Set();
+  const addAlias = (v) => {
+    if (typeof v === 'string' && v.trim()) aliases.add(v.trim().toLowerCase());
+  };
+  addAlias(profile?.full_name);
+  addAlias(profile?.name);
+  addAlias(profile?.email);
+  if (profile?.id && staffMeta[profile.id]) {
+    addAlias(staffMeta[profile.id].full_name);
+    addAlias(staffMeta[profile.id].name);
+    addAlias(staffMeta[profile.id].email);
+  }
+
+  const isSingleAssignedOwner =
+    activeRiders.length === 1 &&
+    profileId &&
+    activeRiders[0].id === profileId;
+
+  if (isSingleAssignedOwner) {
+    addAlias('in-house rider');
+    addAlias('deepak soni (bistro rider)');
+    addAlias(activeRiders[0].full_name);
+    addAlias(activeRiders[0].name);
+  }
+
+  const normAssigned = String(assignedRiderName || '').trim().toLowerCase();
+  if (!normAssigned || normAssigned === 'unassigned') return false;
+  return aliases.has(normAssigned);
+}
+
 export function withUpdatedDispatchStatusNote(notes = '', nextStatus, timestampIso) {
   let updated = upsertTakeawayNoteTag(notes, 'DISPATCH_STATUS', nextStatus);
   const nowIso = timestampIso || new Date().toISOString();
@@ -341,8 +417,14 @@ export function calculateRiderFloatingSummary({ orders = [], restaurantSettings 
   const endMs = new Date(endIso).getTime();
 
   const staffMeta = restaurantSettings?.staff_metadata || {};
-  const activeRiders = Object.values(staffMeta).filter(s => s && s.role === 'rider' && s.is_active !== false);
-  const isSingleRider = activeRiders.length <= 1;
+  const activeRiders = Object.entries(staffMeta)
+    .filter(([, s]) => s && s.role === 'rider' && s.is_active !== false)
+    .map(([k, s]) => ({ id: String(s.id || k).toLowerCase(), ...s }));
+  const profileIdLower = profile?.id ? String(profile.id).trim().toLowerCase() : null;
+  const isSingleRiderMatch =
+    activeRiders.length === 1 &&
+    profileIdLower &&
+    activeRiders[0].id === profileIdLower;
 
   const aliases = new Set();
   const addAlias = (v) => {
@@ -356,13 +438,11 @@ export function calculateRiderFloatingSummary({ orders = [], restaurantSettings 
     addAlias(staffMeta[profile.id].name);
     addAlias(staffMeta[profile.id].email);
   }
-  if (isSingleRider) {
+  if (isSingleRiderMatch) {
     addAlias('in-house rider');
     addAlias('deepak soni (bistro rider)');
-    if (activeRiders[0]) {
-      addAlias(activeRiders[0].full_name);
-      addAlias(activeRiders[0].name);
-    }
+    addAlias(activeRiders[0].full_name);
+    addAlias(activeRiders[0].name);
   }
 
   let codCashInHand = 0;
@@ -376,7 +456,7 @@ export function calculateRiderFloatingSummary({ orders = [], restaurantSettings 
     if (status !== 'completed') continue;
 
     const createdMs = new Date(ord.createdAt ?? ord.created_at ?? 0).getTime();
-    if (!Number.isFinite(createdMs) || createdMs < startMs || createdMs > endMs) continue;
+    if (!Number.isFinite(createdMs) || createdMs > endMs) continue;
 
     const notes = String(ord.rawTakeawayNotes ?? ord.takeaway_notes ?? '');
     const method = String(ord.paymentMethod ?? ord.payment_method ?? '').toLowerCase().trim();
@@ -391,9 +471,11 @@ export function calculateRiderFloatingSummary({ orders = [], restaurantSettings 
       notes.includes('CASH_COLLECTED_BY:');
     if (!isCash) continue;
 
-    const collectorMatch = notes.match(/CASH_COLLECTED_BY:\s*([^|\[]+)/i);
-    const collectorName = collectorMatch ? collectorMatch[1].trim().toLowerCase() : '';
-    const matchesRider = isSingleRider || !collectorName || aliases.has(collectorName);
+    const noteRiderId = extractTakeawayNoteTag(notes, 'RIDER_ID');
+    const collectorName = (extractTakeawayNoteTag(notes, 'CASH_COLLECTED_BY') || extractTakeawayNoteTag(notes, 'RIDER') || '').toLowerCase();
+    const matchesRider = noteRiderId
+      ? (profileIdLower && noteRiderId.toLowerCase() === profileIdLower)
+      : (collectorName ? aliases.has(collectorName) : isSingleRiderMatch);
     if (!matchesRider) continue;
 
     const amt = roundMoney(
@@ -403,7 +485,13 @@ export function calculateRiderFloatingSummary({ orders = [], restaurantSettings 
     );
     const isHandedOver = Boolean(ord.isCashHandedOver) || notes.includes('CASH_HANDED_OVER');
     if (isHandedOver) {
-      codHandedOver = roundMoney(codHandedOver + amt);
+      const handedMatch = notes.match(/CASH_HANDED_OVER:\s*([^\s|\]]+)/i);
+      const handedRaw = ord.handedOverAt ?? ord.handed_over_at ?? (handedMatch ? handedMatch[1] : null);
+      const handedMs = handedRaw ? new Date(handedRaw).getTime() : NaN;
+      const handedOverToday = (createdMs >= startMs && createdMs <= endMs) || (Number.isFinite(handedMs) && handedMs >= startMs && handedMs <= endMs);
+      if (handedOverToday) {
+        codHandedOver = roundMoney(codHandedOver + amt);
+      }
     } else {
       codCashInHand = roundMoney(codCashInHand + amt);
       pendingOrdersCount += 1;
@@ -415,6 +503,7 @@ export function calculateRiderFloatingSummary({ orders = [], restaurantSettings 
     : [];
 
   let advanceInHand = 0;
+  let carryOverInHand = 0;
   let advanceSettled = 0;
   let pendingAdvancesCount = 0;
   const pendingAdvances = [];
@@ -430,12 +519,15 @@ export function calculateRiderFloatingSummary({ orders = [], restaurantSettings 
     const matchesRider =
       (profile?.id && adv.riderId === profile.id) ||
       (advNameNorm && aliases.has(advNameNorm)) ||
-      (isSingleRider && !adv.riderId);
+      (isSingleRiderMatch && !adv.riderId);
     if (!matchesRider) continue;
 
     const amt = roundMoney(Number(adv.amount));
     if (adv.status === 'pending') {
       advanceInHand = roundMoney(advanceInHand + amt);
+      if (adv.entryType === 'carry_over' || adv.source === 'carry_over') {
+        carryOverInHand = roundMoney(carryOverInHand + amt);
+      }
       pendingAdvancesCount += 1;
       pendingAdvances.push({ ...adv, amount: amt });
     } else if (adv.status === 'settled' && isTodayRecord) {
@@ -447,6 +539,7 @@ export function calculateRiderFloatingSummary({ orders = [], restaurantSettings 
     codCashInHand,
     codHandedOver,
     advanceInHand,
+    carryOverInHand,
     advanceSettled,
     totalCashInHand: roundMoney(codCashInHand + advanceInHand),
     totalHandedOver: roundMoney(codHandedOver + advanceSettled),

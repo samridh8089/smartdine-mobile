@@ -77,13 +77,14 @@ export default function RiderLoginScreen({ navigation }) {
         .eq('id', userId)
         .maybeSingle();
 
+      const emailLocalName = profile?.email ? String(profile.email).split('@')[0] : '';
       const riderProfile = {
         id: userId,
-        full_name: profile?.full_name || 'Deepak Soni (Bistro Rider)',
-        role: 'rider',
+        full_name: profile?.full_name || emailLocalName || 'Rider',
+        role: profile?.role || 'rider',
         restaurant_id: profile?.restaurant_id || '655080e7-2b99-4dd2-b0ed-0329beaad81d',
         restaurant_name: profile?.restaurants?.name || 'The Bistro Cafe - Flagship',
-        phone: profile?.phone || '+91 98290 12345',
+        phone: profile?.phone || '',
       };
 
       await AsyncStorage.setItem('@cleverops_rider_profile', JSON.stringify(riderProfile));

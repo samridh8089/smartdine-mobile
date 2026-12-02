@@ -11,6 +11,8 @@ import {
   Linking,
   Alert,
   StatusBar,
+  Modal,
+  ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -23,6 +25,9 @@ import {
   getOrderDispatchStatus,
   withUpdatedDispatchStatusNote,
   calculateRiderFloatingSummary,
+  doesOrderBelongToRider,
+  formatAdvanceSourceLabel,
+  formatAdvanceModeLabel,
   resolveDropCoordinates,
   resolveDeliveryDistanceKm,
   resolveOrderTimingAndSla,
@@ -107,12 +112,15 @@ export default function RiderScreen({ navigation, route }) {
   const [actionLoading, setActionLoading] = useState({});
   const [toastMsg, setToastMsg] = useState(null);
   const [restaurantSettings, setRestaurantSettings] = useState(null);
+  const [showCashModal, setShowCashModal] = useState(false);
 
   // 2. useRef
   const isMountedRef = useRef(true);
   const toastTimerRef = useRef(null);
   const historyRangeRef = useRef(historyRange);
   historyRangeRef.current = historyRange;
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
 
   // 3. useMemo
   const timezone = useMemo(() => {
@@ -243,8 +251,13 @@ export default function RiderScreen({ navigation, route }) {
       // Server API fallback if direct Supabase query errored or returned 0 rows (e.g. RLS protection)
       if ((activeRes.error && historyRes.error) || mergedMap.size === 0) {
         try {
+          const curProfile = profileRef.current || {};
+          const { data: sessionData } = await supabase.auth.getSession().catch(() => ({ data: null }));
+          const accessToken = sessionData?.session?.access_token;
+          const riderQuery = `&riderId=${encodeURIComponent(curProfile?.id || '')}&riderName=${encodeURIComponent(curProfile?.full_name || '')}`;
           const apiResp = await fetch(
-            `${CONFIG.API_BASE_URL}/api/delivery/rider-orders?restaurantId=${encodeURIComponent(restaurantId)}&range=${encodeURIComponent(win.preset)}`
+            `${CONFIG.API_BASE_URL}/api/delivery/rider-orders?restaurantId=${encodeURIComponent(restaurantId)}&range=${encodeURIComponent(win.preset)}${riderQuery}`,
+            { headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {} }
           );
           if (apiResp.ok) {
             const apiJson = await apiResp.json();
@@ -265,9 +278,10 @@ export default function RiderScreen({ navigation, route }) {
         return;
       }
 
-      const rawOrders = Array.from(mergedMap.values()).sort(
-        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-      );
+      const curProfile = profileRef.current || {};
+      const rawOrders = Array.from(mergedMap.values())
+        .filter(order => doesOrderBelongToRider({ order, profile: curProfile, restaurantSettings: restSettings }))
+        .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
       const formatted = rawOrders.map(order => {
         const notes = order.takeaway_notes || '';
@@ -370,16 +384,21 @@ export default function RiderScreen({ navigation, route }) {
     setActionLoading(prev => ({ ...prev, [orderId]: true }));
     const targetOrder = orders.find(o => o.id === orderId);
     const now = new Date().toISOString();
-    const riderName = profile?.full_name || 'In-House Rider';
+    const riderName = profile?.full_name || 'Rider';
     const existingNotes = targetOrder?.rawTakeawayNotes || '';
 
     const syncServerDeliveryStatus = async (statusVal) => {
       try {
         const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const timer = controller ? setTimeout(() => controller.abort(), 6000) : null;
+        const { data: sessionData } = await supabase.auth.getSession().catch(() => ({ data: null }));
+        const accessToken = sessionData?.session?.access_token;
         const resp = await fetch(`${CONFIG.API_BASE_URL}/api/delivery/status`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+          },
           body: JSON.stringify({ orderId, status: statusVal, riderName }),
           ...(controller ? { signal: controller.signal } : {}),
         });
@@ -734,7 +753,7 @@ export default function RiderScreen({ navigation, route }) {
           )}
         </View>
 
-        {/* Compact Items Summary */}
+        {/* Compact Items Summary (Quantity & Name only) */}
         <View style={styles.itemsBox}>
           {item.items.map((it, idx) => (
             <View key={idx} style={styles.itemRow}>
@@ -742,30 +761,8 @@ export default function RiderScreen({ navigation, route }) {
                 <Text style={styles.itemQty}>{it.quantity}x </Text>
                 {it.name}
               </Text>
-              <Text style={styles.itemPrice}>₹{it.price * it.quantity}</Text>
             </View>
           ))}
-          {(() => {
-            const itemsSum = item.items.reduce((s, it) => s + (Number(it.price || 0) * Number(it.quantity || 1)), 0);
-            const fee = Number(item.deliveryFee || 0);
-            const taxAndCharges = parseFloat((Number(item.totalAmount || 0) - itemsSum - fee).toFixed(2));
-            return (
-              <>
-                {taxAndCharges > 0.05 && (
-                  <View style={styles.itemRow}>
-                    <Text style={styles.itemPrice}>Taxes</Text>
-                    <Text style={styles.itemPrice}>₹{formatRiderAmount(taxAndCharges)}</Text>
-                  </View>
-                )}
-                {fee > 0 && (
-                  <View style={styles.itemRow}>
-                    <Text style={styles.itemFeeText}>Delivery Fee</Text>
-                    <Text style={styles.itemFeeText}>₹{formatRiderAmount(fee)}</Text>
-                  </View>
-                )}
-              </>
-            );
-          })()}
         </View>
 
         {/* Action Buttons */}
@@ -825,7 +822,7 @@ export default function RiderScreen({ navigation, route }) {
       {/* Minimal Header */}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
-          <Text style={styles.headerTitle}>{profile?.full_name || 'In-House Rider'}</Text>
+          <Text style={styles.headerTitle}>{profile?.full_name || 'Rider'}</Text>
           <View style={styles.dutyPill}>
             <View style={styles.dutyDot} />
             <Text style={styles.dutyText}>On Duty</Text>
@@ -833,6 +830,13 @@ export default function RiderScreen({ navigation, route }) {
         </View>
 
         <View style={styles.headerActions}>
+          <TouchableOpacity
+            style={styles.cashHeaderBtn}
+            onPress={() => setShowCashModal(true)}
+          >
+            <Ionicons name="cash-outline" size={14} color="#0f172a" />
+            <Text style={styles.cashHeaderBtnText}>₹{formatRiderAmount(floatingSummary.totalCashInHand)}</Text>
+          </TouchableOpacity>
           <TouchableOpacity
             style={styles.headerIconBtn}
             onPress={() => loadOrders(true)}
@@ -852,64 +856,6 @@ export default function RiderScreen({ navigation, route }) {
           <Text style={styles.toastText}>{toastMsg}</Text>
         </View>
       ) : null}
-
-      {/* Minimal Floating Cash & Advance Card */}
-      <View style={styles.floatingCard}>
-        <View style={styles.floatingHeaderRow}>
-          <View>
-            <Text style={styles.floatingEyebrow}>FLOATING CASH</Text>
-            <Text style={styles.floatingTotalValue}>
-              ₹{formatRiderAmount(floatingSummary.totalCashInHand)}
-            </Text>
-          </View>
-          <View style={styles.floatingCountBadge}>
-            <Text style={styles.floatingCountText}>
-              {floatingSummary.pendingOrdersCount} COD · {floatingSummary.pendingAdvancesCount} Adv
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.floatingMetricsRow}>
-          <View style={styles.floatingMetricBox}>
-            <Text style={styles.floatingMetricLabel}>COD</Text>
-            <Text style={styles.floatingMetricValue}>
-              ₹{formatRiderAmount(floatingSummary.codCashInHand)}
-            </Text>
-          </View>
-          <View style={styles.floatingMetricBox}>
-            <Text style={styles.floatingMetricLabel}>Advance</Text>
-            <Text
-              style={[
-                styles.floatingMetricValue,
-                floatingSummary.advanceInHand > 0 && { color: '#b45309' },
-              ]}
-            >
-              ₹{formatRiderAmount(floatingSummary.advanceInHand)}
-            </Text>
-          </View>
-          <View style={styles.floatingMetricBox}>
-            <Text style={styles.floatingMetricLabel}>Settled</Text>
-            <Text style={styles.floatingMetricValue}>
-              ₹{formatRiderAmount(floatingSummary.totalHandedOver)}
-            </Text>
-          </View>
-        </View>
-
-        {floatingSummary.pendingAdvances.length > 0 ? (
-          <View style={styles.floatingAdvancesList}>
-            {floatingSummary.pendingAdvances.map((adv, idx) => (
-              <View key={adv.id || String(idx)} style={styles.floatingAdvanceRow}>
-                <Text style={styles.floatingAdvanceNote} numberOfLines={1}>
-                  Advance: {adv.note || 'Float'} ({adv.givenBy || 'Desk'})
-                </Text>
-                <Text style={styles.floatingAdvanceAmount}>
-                  ₹{formatRiderAmount(adv.amount)}
-                </Text>
-              </View>
-            ))}
-          </View>
-        ) : null}
-      </View>
 
       {/* History Range Filter & On-Time / Delayed Summary */}
       <View style={styles.filterBarCard}>
@@ -987,6 +933,89 @@ export default function RiderScreen({ navigation, route }) {
           }
         />
       )}
+
+      {/* Floating Cash Modal */}
+      <Modal
+        visible={showCashModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowCashModal(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.floatingEyebrow}>FLOATING CASH</Text>
+              <TouchableOpacity
+                style={styles.modalCloseBtn}
+                onPress={() => setShowCashModal(false)}
+              >
+                <Ionicons name="close" size={18} color="#475569" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={styles.modalBody} bounces={false}>
+              <View style={styles.floatingHeaderRow}>
+                <Text style={styles.floatingTotalValue}>
+                  ₹{formatRiderAmount(floatingSummary.totalCashInHand)}
+                </Text>
+                <View style={styles.floatingCountBadge}>
+                  <Text style={styles.floatingCountText}>
+                    {floatingSummary.pendingOrdersCount} COD · {floatingSummary.pendingAdvancesCount} Adv
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.floatingMetricsRow}>
+                <View style={styles.floatingMetricBox}>
+                  <Text style={styles.floatingMetricLabel}>COD</Text>
+                  <Text style={styles.floatingMetricValue}>
+                    ₹{formatRiderAmount(floatingSummary.codCashInHand)}
+                  </Text>
+                </View>
+                <View style={styles.floatingMetricBox}>
+                  <Text style={styles.floatingMetricLabel}>
+                    {floatingSummary.carryOverInHand > 0 ? 'Adv/Carry' : 'Advance'}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.floatingMetricValue,
+                      floatingSummary.advanceInHand > 0 && { color: '#b45309' },
+                    ]}
+                  >
+                    ₹{formatRiderAmount(floatingSummary.advanceInHand)}
+                  </Text>
+                </View>
+                <View style={styles.floatingMetricBox}>
+                  <Text style={styles.floatingMetricLabel}>Settled</Text>
+                  <Text style={styles.floatingMetricValue}>
+                    ₹{formatRiderAmount(floatingSummary.totalHandedOver)}
+                  </Text>
+                </View>
+              </View>
+
+              {floatingSummary.pendingAdvances.length > 0 ? (
+                <View style={styles.floatingAdvancesList}>
+                  {floatingSummary.pendingAdvances.map((adv, idx) => (
+                    <View key={adv.id || String(idx)} style={styles.floatingAdvanceRow}>
+                      <View style={{ flex: 1, marginRight: 8 }}>
+                        <Text style={styles.floatingAdvanceNote} numberOfLines={1}>
+                          {adv.note || 'Advance'}
+                        </Text>
+                        <Text style={styles.floatingAdvanceMeta} numberOfLines={2}>
+                          By: {adv.givenBy || 'Desk'} · {formatAdvanceSourceLabel(adv.source)} · {formatAdvanceModeLabel(adv.paymentMode)} · {formatShortOrderTime(adv.givenAt, timezone)}
+                        </Text>
+                      </View>
+                      <Text style={styles.floatingAdvanceAmount}>
+                        ₹{formatRiderAmount(adv.amount)}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -1043,6 +1072,53 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  cashHeaderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    backgroundColor: '#f8fafc',
+  },
+  cashHeaderBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0f172a',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    justifyContent: 'center',
+    padding: 16,
+  },
+  modalCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    overflow: 'hidden',
+    maxHeight: '80%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f1f5f9',
+    backgroundColor: '#f8fafc',
+  },
+  modalCloseBtn: {
+    padding: 4,
+    borderRadius: 8,
+  },
+  modalBody: {
+    padding: 14,
   },
   headerIconBtn: {
     padding: 8,
@@ -1147,11 +1223,15 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   floatingAdvanceNote: {
-    flex: 1,
     fontSize: 11,
     fontWeight: '600',
-    color: '#334155',
-    marginRight: 8,
+    color: '#0f172a',
+  },
+  floatingAdvanceMeta: {
+    fontSize: 10,
+    fontWeight: '500',
+    color: '#64748b',
+    marginTop: 2,
   },
   floatingAdvanceAmount: {
     fontSize: 12,
