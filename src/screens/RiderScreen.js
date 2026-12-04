@@ -237,6 +237,9 @@ export default function RiderScreen({ navigation, route }) {
       const curProfile = await ensureRiderProfile();
       const activeRestaurantId = curProfile?.restaurant_id || curProfile?.restaurants?.id || restaurantId;
       if (!activeRestaurantId) {
+        if (isMountedRef.current) {
+          setSyncDiag('Profile missing restaurantId');
+        }
         return;
       }
 
@@ -247,12 +250,17 @@ export default function RiderScreen({ navigation, route }) {
         'id, order_type, table_name, status, payment_status, payment_method, subtotal, gst, tax_total, service_charge, discount_total, total, grand_total, takeaway_notes, special_instructions, created_at, completed_at, updated_at, order_items(id, menu_item_name, price, quantity)';
 
       // Fetch restaurant settings first so timezone, advances & geofence coords resolve cleanly
-      const restRes = await supabase
-        .from('restaurants')
-        .select('name, settings')
-        .eq('id', activeRestaurantId)
-        .maybeSingle()
-        .catch(() => ({ data: null }));
+      // Note: Supabase PostgrestBuilder is PromiseLike (has .then, no .catch), so wrap in try/catch.
+      let restRes = { data: null };
+      try {
+        restRes = await supabase
+          .from('restaurants')
+          .select('name, settings')
+          .eq('id', activeRestaurantId)
+          .maybeSingle();
+      } catch {
+        restRes = { data: null };
+      }
 
       const restSettings = restRes?.data?.settings || curProfile?.restaurants?.settings || null;
       if (isMountedRef.current && restSettings) {
@@ -485,6 +493,9 @@ export default function RiderScreen({ navigation, route }) {
       }
     } catch (e) {
       console.log('[RiderScreen] load error:', e?.message);
+      if (isMountedRef.current) {
+        setSyncDiag(`Sync error: ${e?.message || 'loadOrders failed'}`);
+      }
     } finally {
       if (isMountedRef.current) {
         setLoading(false);
