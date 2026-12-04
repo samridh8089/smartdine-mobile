@@ -1,0 +1,26 @@
+# Exclude local debug dumps, backup archives, and local build outputs from EAS cloud tarball
+node_modules/
+.expo/
+android/
+ios/
+dist/
+dist-android/
+dist-rider/
+dump_*.xml
+androide_backup/
+androide_backup.zip
+*.apk
+*.aab
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.log
+nul
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+.DS_Store
+Thumbs.db

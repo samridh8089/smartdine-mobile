@@ -161,7 +161,7 @@ export default function App() {
             try {
               const { data: { user } } = await supabase.auth.getUser();
               if (user) {
-                const { data: p } = await supabase.from('profiles').select('role, restaurant_id').eq('id', user.id).maybeSingle();
+                const { data: p } = await supabase.from('profiles').select('id, role, restaurant_id, full_name, email').eq('id', user.id).maybeSingle();
                 let effectiveRole = p?.role;
                 if (p?.restaurant_id) {
                   const { data: r } = await supabase.from('restaurants').select('settings').eq('id', p.restaurant_id).maybeSingle();
@@ -169,7 +169,9 @@ export default function App() {
                   if (sMeta?.role) effectiveRole = sMeta.role;
                 }
                 if (effectiveRole === 'rider' || effectiveRole === 'delivery' || effectiveRole === 'delivery_boy') {
-                  navigationRef.navigate('RiderApp');
+                  navigationRef.navigate('RiderApp', {
+                    profile: { ...(p || {}), id: user.id, role: effectiveRole },
+                  });
                   return;
                 } else if (effectiveRole === 'waiter') {
                   navigationRef.navigate('WaiterApp');
@@ -207,21 +209,27 @@ export default function App() {
         }
 
         let p = null;
+        let authUserId = null;
         try {
           const cachedRaw = await AsyncStorage.getItem('@smartdine_auth_profile');
           if (cachedRaw) p = JSON.parse(cachedRaw);
         } catch (_) {}
 
-        if (!p?.restaurant_id) {
+        authUserId = p?.id || null;
+
+        if (!p?.restaurant_id || !authUserId) {
           const { data: { user } } = await supabase.auth.getUser();
           if (!user) return;
+          authUserId = user.id;
           registerForPushNotificationsAsync(user.id).catch(e => console.log('[App] Push token startup registration:', e?.message));
-          const { data: fetchedP } = await supabase
-            .from('profiles')
-            .select('restaurant_id, role, department')
-            .eq('id', user.id)
-            .maybeSingle();
-          p = fetchedP;
+          if (!p?.restaurant_id) {
+            const { data: fetchedP } = await supabase
+              .from('profiles')
+              .select('id, restaurant_id, role, department')
+              .eq('id', user.id)
+              .maybeSingle();
+            p = fetchedP;
+          }
         } else {
           supabase.auth.getUser().then(({ data: { user } }) => {
             if (user?.id) registerForPushNotificationsAsync(user.id).catch(() => {});
@@ -233,8 +241,8 @@ export default function App() {
 
         // Fetch assigned tables for waiter
         let assignedTables = [];
-        if (p.role === 'waiter') {
-          assignedTables = await getAssignedTableIdsForWaiter(restId, p.id || user?.id);
+        if (p.role === 'waiter' && authUserId) {
+          assignedTables = await getAssignedTableIdsForWaiter(restId, authUserId);
         }
 
 

@@ -319,7 +319,21 @@ export default function TableAssignmentScreen({ route, navigation }) {
           {isOcc && (
             <TouchableOpacity
               style={[styles.rosterBtn, styles.rosterBtnLiveOrders]}
-              onPress={() => navigation.navigate('Orders', { profile, filterTable: table.name })}
+              onPress={() => {
+                const candidates = ['Orders', 'ManagerLiveOrders', 'ManagerAllOrders', 'SupervisorOrders'];
+                const ownRoutes = navigation.getState?.()?.routeNames || [];
+                const parentNav = navigation.getParent?.();
+                const parentRoutes = parentNav?.getState?.()?.routeNames || [];
+                const targetOwn = candidates.find((r) => ownRoutes.includes(r));
+                if (targetOwn) {
+                  navigation.navigate(targetOwn, { profile, filterTable: table.name });
+                } else {
+                  const targetParent = candidates.find((r) => parentRoutes.includes(r));
+                  if (targetParent && parentNav) {
+                    parentNav.navigate(targetParent, { profile, filterTable: table.name });
+                  }
+                }
+              }}
               activeOpacity={0.8}
             >
               <Ionicons name="receipt-outline" size={15} color="#dc2626" style={{ marginRight: 4 }} />

@@ -527,21 +527,22 @@ export default function RiderScreen({ navigation, route }) {
   }, [orders, profile?.full_name, restaurantSettings, loadOrders, showToast]);
 
   const handleSignOut = useCallback(async () => {
+    const navigateToAuth = () => {
+      const routeNames = navigation.getState?.()?.routeNames || [];
+      if (routeNames.includes('RiderLogin')) {
+        navigation.replace('RiderLogin');
+      } else {
+        navigation.replace('Login', { skipSplash: true });
+      }
+    };
+
     try {
       await AsyncStorage.removeItem('@smartdine_auth_profile');
       await AsyncStorage.removeItem('@cleverops_rider_profile');
       await supabase.auth.signOut();
-      try {
-        navigation.replace('RiderLogin');
-      } catch {
-        navigation.replace('Login', { skipSplash: true });
-      }
+      navigateToAuth();
     } catch {
-      try {
-        navigation.replace('RiderLogin');
-      } catch {
-        navigation.replace('Login', { skipSplash: true });
-      }
+      navigateToAuth();
     }
   }, [navigation]);
 

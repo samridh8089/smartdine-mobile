@@ -73,6 +73,15 @@ export default function WaiterOrdersScreen({ route }) {
   const knownReadyIds = useRef(new Set());
   const isInitialLoadDone = useRef(false);
 
+  const savePendingQueue = useCallback(async (queue) => {
+    setPendingQueue(queue);
+    try {
+      await AsyncStorage.setItem(PENDING_ORDERS_STORAGE_KEY, JSON.stringify(queue));
+    } catch (e) {
+      console.log('[WaiterOrders] Save pending queue error:', e?.message);
+    }
+  }, []);
+
   // Load table assignments and live status for this waiter
   const loadAssignedTables = useCallback(async () => {
     if (!restaurantId || !profile?.id) return;
@@ -176,6 +185,18 @@ export default function WaiterOrdersScreen({ route }) {
     await savePendingQueue(remaining);
     await loadOrders();
   }, [pendingQueue, loadOrders]);
+
+  useEffect(() => {
+    let mounted = true;
+    AsyncStorage.getItem(PENDING_ORDERS_STORAGE_KEY)
+      .then((stored) => {
+        if (!mounted || !stored) return;
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > 0) setPendingQueue(parsed);
+      })
+      .catch(() => {});
+    return () => { mounted = false; };
+  }, []);
 
   useEffect(() => {
     if (!isOffline && pendingQueue.length > 0) {

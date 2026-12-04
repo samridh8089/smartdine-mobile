@@ -288,6 +288,44 @@ export default function InventoryMobileScreen({ route, navigation }) {
     loadInventoryData();
   }, [loadInventoryData]);
 
+  useEffect(() => {
+    if (!restaurantId) return undefined;
+    let reloadTimer = null;
+    const scheduleReload = () => {
+      if (reloadTimer) clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(() => {
+        loadInventoryData();
+      }, 350);
+    };
+
+    const channel = supabase
+      .channel(`inventory-mobile-rt-${restaurantId}`)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'inventory_items',
+        filter: `restaurant_id=eq.${restaurantId}`,
+      }, scheduleReload)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'inventory_recipes',
+        filter: `restaurant_id=eq.${restaurantId}`,
+      }, scheduleReload)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'inventory_transactions',
+        filter: `restaurant_id=eq.${restaurantId}`,
+      }, scheduleReload)
+      .subscribe();
+
+    return () => {
+      if (reloadTimer) clearTimeout(reloadTimer);
+      supabase.removeChannel(channel);
+    };
+  }, [restaurantId, loadInventoryData]);
+
   // 1. ADD / EDIT ITEM HANDLER
   const handleOpenItemModal = (item = null) => {
     if (item) {
@@ -2231,6 +2269,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
         visible={showBatchPlannerModal}
         onClose={() => setShowBatchPlannerModal(false)}
         restaurantId={restaurantId}
+        restaurantName={profile?.restaurants?.name || profile?.restaurant_name || ''}
         actorRole={profile?.role || 'manager'}
         actorName={profile?.full_name || profile?.role || 'Owner'}
         recipes={recipes}

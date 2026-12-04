@@ -316,6 +316,7 @@ export default function SubscriptionScreen({ route, navigation }) {
             });
 
             const PLAN_RANK = { starter: 1, pro: 2, premium: 3, custom: 4 };
+            const currentRank = PLAN_RANK[(currentPlanId || 'starter').toLowerCase()] || 1;
             const currentInterval = (restaurantData?.billing_interval || 'monthly').toLowerCase();
 
             return uniquePlans.map((plan) => {
