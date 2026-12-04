@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { WebView } from 'react-native-webview';
 import * as FileSystem from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../lib/supabase';
 
@@ -102,31 +103,50 @@ export default function OwnerWebScreen({ navigation, route }) {
         await handleSignOutAndReset();
       } else if (data?.type === 'SHARE_FILE' || data?.type === 'DOWNLOAD_FILE') {
         try {
-          const rawBase64 = (data.base64 || '').replace(/^data:[^;]+;base64,/, '');
-          const filename = data.filename || `salary_slip_${Date.now()}.pdf`;
+          const rawStr = String(data.base64 || '');
+          const mimeFromDataUrl = rawStr.match(/^data:([^;]+);base64,/i)?.[1] || '';
+          const rawBase64 = rawStr.replace(/^data:[^;]+;base64,/i, '');
+          const rawFilename = String(data.filename || `cleverops_${Date.now()}.pdf`);
+          const filename = rawFilename.replace(/[^a-zA-Z0-9._-]/g, '_');
+          const ext = (filename.split('.').pop() || '').toLowerCase();
+          const mimeType = data.mimeType || mimeFromDataUrl || (
+            ext === 'png' ? 'image/png' :
+            (ext === 'jpg' || ext === 'jpeg') ? 'image/jpeg' :
+            ext === 'pdf' ? 'application/pdf' :
+            'application/octet-stream'
+          );
+          const uti = ext === 'pdf' ? 'com.adobe.pdf' : ext === 'png' ? 'public.png' : (ext === 'jpg' || ext === 'jpeg') ? 'public.jpeg' : undefined;
           const fileUri = `${FileSystem.cacheDirectory}${filename}`;
+
           if (rawBase64) {
             await FileSystem.writeAsStringAsync(fileUri, rawBase64, {
               encoding: FileSystem.EncodingType.Base64,
             });
 
-            // Convert to secure content:// URI via FileProvider so external apps & Android media can read it
-            let shareUrl = fileUri;
-            try {
-              if (typeof FileSystem.getContentUriAsync === 'function') {
-                shareUrl = await FileSystem.getContentUriAsync(fileUri);
-              }
-            } catch (_) {}
+            if (await Sharing.isAvailableAsync()) {
+              await Sharing.shareAsync(fileUri, {
+                mimeType,
+                dialogTitle: data.title || filename,
+                ...(uti ? { UTI: uti } : {}),
+              });
+            } else {
+              let shareUrl = fileUri;
+              try {
+                if (typeof FileSystem.getContentUriAsync === 'function') {
+                  shareUrl = await FileSystem.getContentUriAsync(fileUri);
+                }
+              } catch (_) {}
 
-            // Trigger system share dialog with file content
-            await Share.share({
-              url: shareUrl,
-              title: data.title || 'Salary Slip',
-              message: data.message || `Salary Slip: ${filename}`,
-            });
+              await Share.share({
+                url: shareUrl,
+                title: data.title || filename,
+                message: data.message || filename,
+              });
+            }
           }
         } catch (fileErr) {
           console.log('[OwnerWebScreen] file share error:', fileErr?.message);
+          Alert.alert('Export Error', fileErr?.message || 'Could not open file share dialog.');
         }
       }
     } catch (_) {}

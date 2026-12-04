@@ -335,8 +335,9 @@ export function doesOrderBelongToRider({ order, profile = null, restaurantSettin
   if (status === 'new' || status === 'cancelled') return false;
 
   const notes = String(order.rawTakeawayNotes ?? order.takeaway_notes ?? '');
-  const assignedRiderId = extractTakeawayNoteTag(notes, 'RIDER_ID');
-  const assignedRiderName = extractTakeawayNoteTag(notes, 'RIDER') || extractTakeawayNoteTag(notes, 'CASH_COLLECTED_BY');
+  const dispatch = order.delivery_dispatch || order.dbDispatch || null;
+  const assignedRiderId = extractTakeawayNoteTag(notes, 'RIDER_ID') || dispatch?.rider_id || null;
+  const assignedRiderName = extractTakeawayNoteTag(notes, 'RIDER') || extractTakeawayNoteTag(notes, 'CASH_COLLECTED_BY') || dispatch?.rider_name || null;
 
   if (!assignedRiderId && (!assignedRiderName || assignedRiderName.toLowerCase() === 'unassigned')) {
     return false;
@@ -350,7 +351,12 @@ export function doesOrderBelongToRider({ order, profile = null, restaurantSettin
 
   const staffMeta = restaurantSettings?.staff_metadata || {};
   const activeRiders = Object.entries(staffMeta)
-    .filter(([, s]) => s && s.role === 'rider' && s.is_active !== false)
+    .filter(([, s]) => {
+      if (!s || s.is_active === false) return false;
+      const r = String(s.role || '').toLowerCase().trim();
+      const d = String(s.department || '').toLowerCase().trim();
+      return ['rider', 'delivery', 'delivery_boy'].includes(r) || (d === 'delivery' && !['owner', 'manager', 'supervisor', 'super_admin'].includes(r));
+    })
     .map(([k, s]) => ({ id: String(s.id || k).toLowerCase(), ...s }));
 
   const aliases = new Set();

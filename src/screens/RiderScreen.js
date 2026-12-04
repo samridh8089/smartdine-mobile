@@ -6,6 +6,7 @@ import {
   FlatList,
   TouchableOpacity,
   ActivityIndicator,
+  AppState,
   RefreshControl,
   Platform,
   Linking,
@@ -15,9 +16,11 @@ import {
   ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../lib/supabase';
+import { fetchWithAuth } from '../lib/apiClient';
 import { CONFIG } from '../shared/config';
 import {
   getAuthoritativeOrderTotal,
@@ -100,10 +103,8 @@ function getFormattedRiderOrderId(order) {
 }
 
 export default function RiderScreen({ navigation, route }) {
-  const profile = route?.params?.profile ?? {};
-  const restaurantId = profile?.restaurant_id || '655080e7-2b99-4dd2-b0ed-0329beaad81d';
-
   // 1. useState (strict hook ordering)
+  const [resolvedProfile, setResolvedProfile] = useState(() => route?.params?.profile ?? {});
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -114,15 +115,21 @@ export default function RiderScreen({ navigation, route }) {
   const [restaurantSettings, setRestaurantSettings] = useState(null);
   const [showCashModal, setShowCashModal] = useState(false);
 
+  const profile = resolvedProfile;
+
   // 2. useRef
   const isMountedRef = useRef(true);
   const toastTimerRef = useRef(null);
   const historyRangeRef = useRef(historyRange);
   historyRangeRef.current = historyRange;
-  const profileRef = useRef(profile);
-  profileRef.current = profile;
+  const profileRef = useRef(resolvedProfile);
+  profileRef.current = resolvedProfile;
 
   // 3. useMemo
+  const restaurantId = useMemo(() => {
+    return resolvedProfile?.restaurant_id || resolvedProfile?.restaurants?.id || null;
+  }, [resolvedProfile]);
+
   const timezone = useMemo(() => {
     return restaurantSettings?.timezone || 'Asia/Kolkata';
   }, [restaurantSettings]);
@@ -168,29 +175,118 @@ export default function RiderScreen({ navigation, route }) {
     }, 3000);
   }, []);
 
+  const ensureRiderProfile = useCallback(async () => {
+    let cur = profileRef.current || {};
+    if (cur?.id && cur?.restaurant_id && cur?.full_name) {
+      return cur;
+    }
+
+    try {
+      const cachedRaw = await AsyncStorage.getItem('@smartdine_auth_profile');
+      if (cachedRaw) {
+        const cached = JSON.parse(cachedRaw);
+        if (cached && typeof cached === 'object') {
+          cur = { ...cached, ...cur, id: cur.id || cached.id, restaurant_id: cur.restaurant_id || cached.restaurant_id, full_name: cur.full_name || cached.full_name };
+        }
+      }
+    } catch {}
+
+    if (!cur?.id || !cur?.restaurant_id || !cur?.full_name) {
+      try {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (user?.id) {
+          const { data: prof } = await supabase
+            .from('profiles')
+            .select('*, restaurants(name, settings)')
+            .eq('id', user.id)
+            .maybeSingle();
+
+          if (prof) {
+            const staffMeta = prof.restaurants?.settings?.staff_metadata?.[user.id] || {};
+            cur = {
+              ...prof,
+              ...cur,
+              id: prof.id || user.id,
+              restaurant_id: cur.restaurant_id || prof.restaurant_id,
+              full_name: cur.full_name || staffMeta.full_name || prof.full_name || user.email?.split('@')[0] || 'Rider',
+              role: cur.role || staffMeta.role || prof.role || 'rider',
+            };
+            if (isMountedRef.current && prof.restaurants?.settings) {
+              setRestaurantSettings(prof.restaurants.settings);
+            }
+            AsyncStorage.setItem('@smartdine_auth_profile', JSON.stringify(cur)).catch(() => {});
+          }
+        }
+      } catch (e) {
+        console.log('[RiderScreen] Profile hydrate warning:', e?.message);
+      }
+    }
+
+    if (isMountedRef.current && (cur?.id !== profileRef.current?.id || cur?.restaurant_id !== profileRef.current?.restaurant_id || cur?.full_name !== profileRef.current?.full_name)) {
+      profileRef.current = cur;
+      setResolvedProfile(cur);
+    }
+
+    return cur;
+  }, []);
+
   const loadOrders = useCallback(async (isPullToRefresh = false, overrideRange = null) => {
     if (isPullToRefresh) setRefreshing(true);
     try {
+      const curProfile = await ensureRiderProfile();
+      const activeRestaurantId = curProfile?.restaurant_id || curProfile?.restaurants?.id || restaurantId;
+      if (!activeRestaurantId) {
+        return;
+      }
+
       const selectedRange = overrideRange || historyRangeRef.current || 'today';
       const orderSelect =
         'id, order_type, table_name, status, payment_status, payment_method, subtotal, gst, tax_total, service_charge, discount_total, total, grand_total, takeaway_notes, special_instructions, created_at, completed_at, updated_at, order_batches(accepted_at, ready_at, served_at), order_items(id, menu_item_name, price, quantity)';
       const fallbackOrderSelect =
         'id, order_type, table_name, status, payment_status, payment_method, subtotal, gst, tax_total, service_charge, discount_total, total, grand_total, takeaway_notes, special_instructions, created_at, completed_at, updated_at, order_items(id, menu_item_name, price, quantity)';
 
-      // Fetch restaurant settings first so timezone & geofence coords resolve cleanly
+      // Fetch restaurant settings first so timezone, advances & geofence coords resolve cleanly
       const restRes = await supabase
         .from('restaurants')
         .select('name, settings')
-        .eq('id', restaurantId)
-        .maybeSingle();
+        .eq('id', activeRestaurantId)
+        .maybeSingle()
+        .catch(() => ({ data: null }));
 
-      const restSettings = restRes?.data?.settings || null;
-      if (isMountedRef.current && restRes?.data) {
+      const restSettings = restRes?.data?.settings || curProfile?.restaurants?.settings || null;
+      if (isMountedRef.current && restSettings) {
         setRestaurantSettings(restSettings);
       }
 
       const tz = restSettings?.timezone || 'Asia/Kolkata';
       const win = getHistoryRangeWindow(selectedRange, tz);
+
+      // Primary source (matches Web /rider portal): Server API using admin privileges,
+      // bypassing order RLS restrictions on riders & merging delivery_dispatches + aliases.
+      let serverApiLoaded = false;
+      try {
+        const riderQuery = `&riderId=${encodeURIComponent(curProfile?.id || '')}&riderName=${encodeURIComponent(curProfile?.full_name || curProfile?.name || '')}`;
+        const apiResp = await fetchWithAuth(
+          `/api/delivery/rider-orders?restaurantId=${encodeURIComponent(activeRestaurantId)}&range=${encodeURIComponent(win.preset)}${riderQuery}`,
+          { method: 'GET' }
+        );
+        if (apiResp.ok) {
+          const apiJson = await apiResp.json();
+          if (apiJson?.success && Array.isArray(apiJson.orders)) {
+            serverApiLoaded = true;
+            if (isMountedRef.current) {
+              setOrders(apiJson.orders);
+            }
+          }
+        }
+      } catch (apiErr) {
+        console.log('[RiderScreen] Primary API load fallback to direct DB:', apiErr?.message);
+      }
+
+      if (serverApiLoaded) {
+        return;
+      }
+
       const historyLimit = win.preset === 'today' ? 120 : 500;
       const pickupLat = Number(restSettings?.geofence?.latitude ?? restSettings?.attendo?.latitude ?? 24.593376);
       const pickupLng = Number(restSettings?.geofence?.longitude ?? restSettings?.attendo?.longitude ?? 73.705274);
@@ -198,12 +294,12 @@ export default function RiderScreen({ navigation, route }) {
         ? Number(restSettings.delivery_sla_minutes)
         : null;
 
-      // Always fetch active orders + range-filtered history (up to 1 year)
+      // Offline / network fallback: direct Supabase query + delivery_dispatches join
       let [activeRes, historyRes] = await Promise.all([
         supabase
           .from('orders')
           .select(orderSelect)
-          .eq('restaurant_id', restaurantId)
+          .eq('restaurant_id', activeRestaurantId)
           .or('order_type.eq.delivery,takeaway_notes.ilike.%[DELIVERY]%')
           .neq('status', 'completed')
           .neq('status', 'cancelled')
@@ -212,7 +308,7 @@ export default function RiderScreen({ navigation, route }) {
         supabase
           .from('orders')
           .select(orderSelect)
-          .eq('restaurant_id', restaurantId)
+          .eq('restaurant_id', activeRestaurantId)
           .or('order_type.eq.delivery,takeaway_notes.ilike.%[DELIVERY]%')
           .gte('created_at', win.startIso)
           .lte('created_at', win.endIso)
@@ -226,7 +322,7 @@ export default function RiderScreen({ navigation, route }) {
           supabase
             .from('orders')
             .select(fallbackOrderSelect)
-            .eq('restaurant_id', restaurantId)
+            .eq('restaurant_id', activeRestaurantId)
             .or('order_type.eq.delivery,takeaway_notes.ilike.%[DELIVERY]%')
             .neq('status', 'completed')
             .neq('status', 'cancelled')
@@ -235,7 +331,7 @@ export default function RiderScreen({ navigation, route }) {
           supabase
             .from('orders')
             .select(fallbackOrderSelect)
-            .eq('restaurant_id', restaurantId)
+            .eq('restaurant_id', activeRestaurantId)
             .or('order_type.eq.delivery,takeaway_notes.ilike.%[DELIVERY]%')
             .gte('created_at', win.startIso)
             .lte('created_at', win.endIso)
@@ -244,42 +340,31 @@ export default function RiderScreen({ navigation, route }) {
         ]);
       }
 
-      const mergedMap = new Map();
-      for (const row of activeRes.data || []) mergedMap.set(row.id, row);
-      for (const row of historyRes.data || []) mergedMap.set(row.id, row);
-
-      // Server API fallback if direct Supabase query errored or returned 0 rows (e.g. RLS protection)
-      if ((activeRes.error && historyRes.error) || mergedMap.size === 0) {
-        try {
-          const curProfile = profileRef.current || {};
-          const { data: sessionData } = await supabase.auth.getSession().catch(() => ({ data: null }));
-          const accessToken = sessionData?.session?.access_token;
-          const riderQuery = `&riderId=${encodeURIComponent(curProfile?.id || '')}&riderName=${encodeURIComponent(curProfile?.full_name || '')}`;
-          const apiResp = await fetch(
-            `${CONFIG.API_BASE_URL}/api/delivery/rider-orders?restaurantId=${encodeURIComponent(restaurantId)}&range=${encodeURIComponent(win.preset)}${riderQuery}`,
-            { headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {} }
-          );
-          if (apiResp.ok) {
-            const apiJson = await apiResp.json();
-            if (apiJson?.success && Array.isArray(apiJson.orders) && apiJson.orders.length > 0) {
-              if (isMountedRef.current) {
-                setOrders(apiJson.orders);
-              }
-              return;
-            }
-          }
-        } catch (apiErr) {
-          console.log('[RiderScreen] API fallback error:', apiErr?.message);
-        }
-      }
-
       if (activeRes.error && historyRes.error) {
         console.log('[RiderScreen] Fetch error:', activeRes.error.message);
         return;
       }
 
-      const curProfile = profileRef.current || {};
+      const mergedMap = new Map();
+      for (const row of activeRes.data || []) mergedMap.set(row.id, row);
+      for (const row of historyRes.data || []) mergedMap.set(row.id, row);
+
+      const orderIds = Array.from(mergedMap.keys());
+      const dispatchByOrderId = {};
+      if (orderIds.length > 0) {
+        try {
+          const { data: dispatchRows } = await supabase
+            .from('delivery_dispatches')
+            .select('order_id, rider_name, rider_phone, delivery_status, delivery_fee, customer_lat, customer_lng')
+            .in('order_id', orderIds);
+          for (const d of dispatchRows || []) {
+            dispatchByOrderId[d.order_id] = d;
+          }
+        } catch {}
+      }
+
       const rawOrders = Array.from(mergedMap.values())
+        .map(order => ({ ...order, delivery_dispatch: dispatchByOrderId[order.id] || null }))
         .filter(order => doesOrderBelongToRider({ order, profile: curProfile, restaurantSettings: restSettings }))
         .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
@@ -295,6 +380,8 @@ export default function RiderScreen({ navigation, route }) {
 
         const { lat: customerLat, lng: customerLng } = resolveDropCoordinates({
           notes,
+          customerLat: order.delivery_dispatch?.customer_lat,
+          customerLng: order.delivery_dispatch?.customer_lng,
           deliveryAddress: cleanAddress,
           pickupLat,
           pickupLng,
@@ -378,7 +465,7 @@ export default function RiderScreen({ navigation, route }) {
         setRefreshing(false);
       }
     }
-  }, [restaurantId]);
+  }, [restaurantId, ensureRiderProfile]);
 
   const handleUpdateStatus = useCallback(async (orderId, targetStatus) => {
     setActionLoading(prev => ({ ...prev, [orderId]: true }));
@@ -390,15 +477,9 @@ export default function RiderScreen({ navigation, route }) {
     const syncServerDeliveryStatus = async (statusVal) => {
       try {
         const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timer = controller ? setTimeout(() => controller.abort(), 6000) : null;
-        const { data: sessionData } = await supabase.auth.getSession().catch(() => ({ data: null }));
-        const accessToken = sessionData?.session?.access_token;
-        const resp = await fetch(`${CONFIG.API_BASE_URL}/api/delivery/status`, {
+        const timer = controller ? setTimeout(() => controller.abort(), 8000) : null;
+        const resp = await fetchWithAuth('/api/delivery/status', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-          },
           body: JSON.stringify({ orderId, status: statusVal, riderName }),
           ...(controller ? { signal: controller.signal } : {}),
         });
@@ -547,37 +628,60 @@ export default function RiderScreen({ navigation, route }) {
   }, [navigation]);
 
   // 5. useEffect
+  useFocusEffect(
+    useCallback(() => {
+      loadOrders(false, historyRangeRef.current);
+    }, [loadOrders])
+  );
+
   useEffect(() => {
     isMountedRef.current = true;
     loadOrders(false, historyRange);
 
-    const channel = supabase
-      .channel(`rider-delivery-${restaurantId}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'orders', filter: `restaurant_id=eq.${restaurantId}` },
-        () => {
-          loadOrders();
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'restaurants', filter: `id=eq.${restaurantId}` },
-        () => {
-          loadOrders();
-        }
-      )
-      .subscribe();
+    let channel = null;
+    if (restaurantId) {
+      channel = supabase
+        .channel(`rider-delivery-${restaurantId}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'orders', filter: `restaurant_id=eq.${restaurantId}` },
+          () => {
+            loadOrders();
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'delivery_dispatches', filter: `restaurant_id=eq.${restaurantId}` },
+          () => {
+            loadOrders();
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'restaurants', filter: `id=eq.${restaurantId}` },
+          () => {
+            loadOrders();
+          }
+        )
+        .subscribe();
+    }
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        loadOrders(false);
+      }
+    });
 
     const pollInterval = setInterval(() => {
       loadOrders(false);
-    }, 15000);
+    }, 10000);
 
     return () => {
       isMountedRef.current = false;
       clearInterval(pollInterval);
+      appStateSub?.remove?.();
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-      supabase.removeChannel(channel);
+      if (channel) supabase.removeChannel(channel);
     };
   }, [loadOrders, restaurantId, historyRange]);
 

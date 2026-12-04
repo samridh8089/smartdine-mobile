@@ -588,16 +588,27 @@ function uint8ToBase64(bytes) {
   return out;
 }
 
-async function writeAndShareFile(bytes, filename, title) {
+async function writeAndShareFile(bytes, filename, title, mimeType = 'application/octet-stream', uti) {
   const FileSystem = require('expo-file-system');
+  const Sharing = require('expo-sharing');
   const { Share } = require('react-native');
 
-  const fileUri = `${FileSystem.cacheDirectory}${filename}`;
+  const safeName = String(filename || `bazaar_${Date.now()}`).replace(/[^a-zA-Z0-9._-]/g, '_');
+  const fileUri = `${FileSystem.cacheDirectory}${safeName}`;
   const base64 = uint8ToBase64(bytes);
 
   await FileSystem.writeAsStringAsync(fileUri, base64, {
     encoding: FileSystem.EncodingType.Base64
   });
+
+  if (await Sharing.isAvailableAsync()) {
+    await Sharing.shareAsync(fileUri, {
+      mimeType,
+      dialogTitle: title,
+      ...(uti ? { UTI: uti } : {})
+    });
+    return fileUri;
+  }
 
   let shareUrl = fileUri;
   try {
@@ -609,7 +620,7 @@ async function writeAndShareFile(bytes, filename, title) {
   await Share.share({
     url: shareUrl,
     title,
-    message: `${title}: ${filename}`
+    message: `${title}: ${safeName}`
   });
 
   return fileUri;
@@ -618,11 +629,23 @@ async function writeAndShareFile(bytes, filename, title) {
 export async function shareBazaarListPdf(data) {
   const bytes = generateBazaarListPdfBytes(data);
   const filename = buildBazaarExportFilename(data?.title, 'pdf');
-  return writeAndShareFile(bytes, filename, `Bazaar List PDF - ${data?.title || 'Plan'}`);
+  return writeAndShareFile(
+    bytes,
+    filename,
+    `Bazaar List PDF - ${data?.title || 'Plan'}`,
+    'application/pdf',
+    'com.adobe.pdf'
+  );
 }
 
 export async function shareBazaarListImage(data) {
   const bytes = generateBazaarListPngBytes(data);
   const filename = buildBazaarExportFilename(data?.title, 'png');
-  return writeAndShareFile(bytes, filename, `Bazaar List Image - ${data?.title || 'Plan'}`);
+  return writeAndShareFile(
+    bytes,
+    filename,
+    `Bazaar List Image - ${data?.title || 'Plan'}`,
+    'image/png',
+    'public.png'
+  );
 }
