@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import React, { useEffect, useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, Image } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { AppState, View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, Image } from 'react-native';
 import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
@@ -99,14 +99,49 @@ function OTASplash({ message }) {
 export default function App() {
   const [otaChecking, setOtaChecking] = useState(false);
   const [otaMessage, setOtaMessage] = useState('Checking for updates...');
+  const otaCheckingRef = useRef(false);
+  const otaLastCheckRef = useRef(0);
 
   useEffect(() => {
-    // 1. Silent background OTA check only if explicitly needed
-    async function forceCheckOTA() {
-      // Keep embedded build intact
-      setOtaChecking(false);
+    setOtaChecking(false);
+    let mounted = true;
+    const OTA_COOLDOWN_MS = 15 * 60 * 1000;
+
+    async function syncOtaUpdateSilently(force = false) {
+      if (__DEV__ || otaCheckingRef.current || !Updates?.isEnabled) return;
+      const now = Date.now();
+      if (!force && now - otaLastCheckRef.current < OTA_COOLDOWN_MS) return;
+
+      otaCheckingRef.current = true;
+      otaLastCheckRef.current = now;
+      try {
+        const result = await Updates.checkForUpdateAsync();
+        if (mounted && result?.isAvailable) {
+          await Updates.fetchUpdateAsync();
+        }
+      } catch {
+        // Offline or dev runtime fallback: keep running current cached bundle
+      } finally {
+        otaCheckingRef.current = false;
+      }
     }
-    forceCheckOTA();
+
+    syncOtaUpdateSilently(true);
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        syncOtaUpdateSilently(false);
+      }
+    });
+
+    return () => {
+      mounted = false;
+      appStateSub?.remove?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    // 1. Keep startup non-blocking; OTA downloads silently above and activates on restart
+    setOtaChecking(false);
 
     // 2. Safe setup of notification channels on app startup & token refresh listener
     let tokenSubscription = null;
