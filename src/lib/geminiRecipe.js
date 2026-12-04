@@ -1,14 +1,43 @@
+import { canonicalizeIngredientKey, localizeFallbackRecipeToHinglish } from './aiRecipeHinglish.js';
+
+function deduplicateRecipeIngredients(ingredients = []) {
+  const map = new Map();
+  for (const ing of ingredients || []) {
+    if (!ing?.name) continue;
+    const key = ing.matchedInventoryItemId
+      ? `id:${ing.matchedInventoryItemId}`
+      : `canon:${canonicalizeIngredientKey(ing.name) || String(ing.name).trim().toLowerCase()}`;
+    const existing = map.get(key);
+    if (existing) {
+      if (String(existing.suggestedUnit).toLowerCase() === String(ing.suggestedUnit).toLowerCase()) {
+        existing.suggestedQuantity = parseFloat((Number(existing.suggestedQuantity || 0) + Number(ing.suggestedQuantity || 0)).toFixed(3));
+      }
+    } else {
+      map.set(key, { ...ing });
+    }
+  }
+  return Array.from(map.values());
+}
+
 export async function generateDishRecipeAI(dishName, options = {}) {
   const normDish = (dishName || '').trim();
+  const targetLang = options.language === 'hinglish' ? 'hinglish' : 'english';
 
   // 1. Attempt live production API fetch first for real-time Gemini AI response
   try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (options.accessToken) {
+      headers.Authorization = `Bearer ${options.accessToken}`;
+    }
+
     const res = await fetch('https://www.cleverops.in/api/ai-recipe/generate', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         dishName: normDish,
-        imageBase64: options.imageBase64
+        imageBase64: options.imageBase64,
+        restaurantId: options.restaurantId,
+        language: targetLang
       })
     });
 
@@ -23,10 +52,26 @@ export async function generateDishRecipeAI(dishName, options = {}) {
   }
 
   // 2. Fallback to master local culinary classification engine
-  return getDetailedCulinaryRecipe(normDish);
+  const fallback = getDetailedCulinaryRecipe(normDish, targetLang);
+  return {
+    ...fallback,
+    ingredients: deduplicateRecipeIngredients(fallback.ingredients),
+    language: targetLang
+  };
 }
 
-export function getDetailedCulinaryRecipe(dishName) {
+export function getDetailedCulinaryRecipe(dishName, language = 'english') {
+  const recipe = buildBaseDetailedCulinaryRecipe(dishName);
+  const targetLang = language === 'hinglish' ? 'hinglish' : 'english';
+  const localized = targetLang === 'hinglish' ? localizeFallbackRecipeToHinglish(recipe) : recipe;
+  return {
+    ...localized,
+    ingredients: deduplicateRecipeIngredients(localized.ingredients),
+    language: targetLang
+  };
+}
+
+function buildBaseDetailedCulinaryRecipe(dishName) {
   const norm = (dishName || '').toLowerCase().trim();
 
   // 1. Sweets / Desserts (Gajar Ka Halwa, Kheer, Gulab Jamun, Rabri, Barfi, Halwa, Ice Cream, Cake, Brownie, Mithai)
@@ -366,6 +411,112 @@ export function getDetailedCulinaryRecipe(dishName) {
         { name: 'Peri Peri / Cajun Seasoning Blend', suggestedQuantity: 8, suggestedUnit: 'gram' },
         { name: 'Cheese Dip / Mayonnaise', suggestedQuantity: 30, suggestedUnit: 'ml' },
         { name: 'Tomato Ketchup', suggestedQuantity: 25, suggestedUnit: 'ml' }
+      ]
+    };
+  }
+
+  // 10A. Dal / Lentils (Dal Makhani, Dal Tadka, Chole, Rajma)
+  if (/dal|lentil|rajma|chana|chole|makhani/.test(norm)) {
+    return {
+      success: true,
+      recipeName: dishName || 'Dal Makhani',
+      providerUsed: 'CleverOps Executive Master Chef Engine',
+      servingSize: '1 Portion (300g)',
+      prepTimeMinutes: 15,
+      cookTimeMinutes: 30,
+      totalTimeMinutes: 45,
+      preparationSteps: '1. Wash and pressure cook lentils with turmeric and salt until soft.\n2. In a pan, heat butter/ghee, add cumin, chopped garlic, ginger, and green chillies.\n3. Sauté chopped onions until golden, then add tomato puree and spice blend.\n4. Simmer the cooked dal with tempered spices for 15 minutes. Finish with fresh cream and butter.',
+      ingredients: [
+        { name: /makhani/.test(norm) ? 'Black Urad Dal' : 'Yellow Moong Dal / Toor Dal', suggestedQuantity: 120, suggestedUnit: 'gram' },
+        { name: 'Butter / Ghee', suggestedQuantity: 30, suggestedUnit: 'gram' },
+        { name: 'Onion', suggestedQuantity: 60, suggestedUnit: 'gram' },
+        { name: 'Tomato Puree', suggestedQuantity: 80, suggestedUnit: 'ml' },
+        { name: 'Ginger Garlic Paste', suggestedQuantity: 15, suggestedUnit: 'gram' },
+        { name: 'Fresh Cream', suggestedQuantity: 25, suggestedUnit: 'ml' },
+        { name: 'Garam Masala & Spices', suggestedQuantity: 8, suggestedUnit: 'gram' },
+        { name: 'Coriander Leaves', suggestedQuantity: 10, suggestedUnit: 'gram' }
+      ]
+    };
+  }
+
+  // 10B. Non-Veg Tandoori Tikka & Curries
+  const isNonVegDish = /\b(chicken|murg|murgh|mutton|fish|prawn|prawns|lamb|keema)\b/.test(norm);
+  if (isNonVegDish || /curry/.test(norm)) {
+    const proteinName = /mutton|lamb/.test(norm)
+      ? 'Fresh Mutton Cuts'
+      : /fish/.test(norm)
+        ? 'Fresh Fish Fillets'
+        : /prawn/.test(norm)
+          ? 'Fresh Cleaned Prawns'
+          : 'Boneless Chicken';
+    const isMalaiOrTandoori = /malai|tikka|tandoori|kebab|kabab/.test(norm) && !/masala|curry|gravy/.test(norm);
+
+    if (isMalaiOrTandoori) {
+      return {
+        success: true,
+        recipeName: dishName || 'Murg Malai Tikka',
+        providerUsed: 'CleverOps Executive Master Chef Engine',
+        servingSize: '1 Plate (8 Pieces)',
+        prepTimeMinutes: 25,
+        cookTimeMinutes: 18,
+        totalTimeMinutes: 43,
+        preparationSteps: /malai/.test(norm)
+          ? '1. Cut fresh boneless chicken into uniform tikka cubes.\n2. Marinate boneless chicken in hung curd, fresh cream, cashew nut paste, ginger garlic paste, green cardamom powder, and white pepper for 30 minutes.\n3. Thread marinated chicken onto skewers and roast in a hot tandoor/pan until 80% cooked and smoky.\n4. Brush with melted butter and finish char-grilling on medium flame.\n5. Garnish with fresh coriander and serve hot with mint chutney.'
+          : '1. Cut fresh boneless chicken into even tikka cubes.\n2. Marinate boneless chicken in hung curd, mustard oil, ginger garlic paste, kashmiri red chilli powder, and tandoori spices for 30 minutes.\n3. Char-grill or sear marinated chicken in a hot tandoor/pan until juicy and slightly charred.\n4. Brush with butter and sprinkle chaat masala.\n5. Serve hot with mint chutney and fresh lemon wedges.',
+        ingredients: [
+          { name: proteinName, suggestedQuantity: 250, suggestedUnit: 'gram' },
+          { name: 'Hung Curd / Greek Yogurt', suggestedQuantity: 60, suggestedUnit: 'gram' },
+          { name: 'Fresh Cream', suggestedQuantity: 45, suggestedUnit: 'ml' },
+          { name: 'Cashew Nut Paste', suggestedQuantity: 25, suggestedUnit: 'gram' },
+          { name: 'Ginger Garlic Paste', suggestedQuantity: 20, suggestedUnit: 'gram' },
+          { name: 'Pure Dairy Butter', suggestedQuantity: 25, suggestedUnit: 'gram' },
+          { name: /malai/.test(norm) ? 'Green Cardamom Powder (Elaichi)' : 'Kashmiri Red Chilli Powder', suggestedQuantity: 5, suggestedUnit: 'gram' },
+          { name: 'Fresh Mint Chutney', suggestedQuantity: 35, suggestedUnit: 'gram' }
+        ]
+      };
+    }
+
+    return {
+      success: true,
+      recipeName: dishName || 'Chef Non-Veg Curry',
+      providerUsed: 'CleverOps Executive Master Chef Engine',
+      servingSize: '1 Portion (350g)',
+      prepTimeMinutes: 20,
+      cookTimeMinutes: 30,
+      totalTimeMinutes: 50,
+      preparationSteps: '1. Marinate protein with yogurt, ginger garlic paste, turmeric, and chili powder.\n2. Sear marinated pieces in oil/butter until golden brown.\n3. Cook with sautéed onions, tomato puree, and spices until oil separates.\n4. Simmer gravy until tender. Finish with butter, fresh cream, and coriander.',
+      ingredients: [
+        { name: proteinName, suggestedQuantity: 220, suggestedUnit: 'gram' },
+        { name: 'Tomato Onion Gravy', suggestedQuantity: 130, suggestedUnit: 'ml' },
+        { name: 'Butter', suggestedQuantity: 35, suggestedUnit: 'gram' },
+        { name: 'Cream', suggestedQuantity: 30, suggestedUnit: 'ml' },
+        { name: 'Ginger Garlic Paste', suggestedQuantity: 20, suggestedUnit: 'gram' },
+        { name: 'Curd / Yogurt', suggestedQuantity: 50, suggestedUnit: 'gram' },
+        { name: 'Spices Blend', suggestedQuantity: 10, suggestedUnit: 'gram' }
+      ]
+    };
+  }
+
+  // 10C. Paneer / Veg Curries (Paneer Butter Masala, Kadai Paneer, Shahi Paneer)
+  if (!isNonVegDish && /paneer|kadai|kadhai|shahi|kofta|palak|mushroom/.test(norm)) {
+    return {
+      success: true,
+      recipeName: dishName || 'Paneer Butter Masala',
+      providerUsed: 'CleverOps Executive Master Chef Engine',
+      servingSize: '1 Portion (350g)',
+      prepTimeMinutes: 15,
+      cookTimeMinutes: 20,
+      totalTimeMinutes: 35,
+      preparationSteps: '1. Cut fresh paneer/vegetables into bite-sized cubes.\n2. Heat butter and oil in a kadai, sauté diced onions and capsicum.\n3. Pour in rich tomato-cashew onion gravy and simmer.\n4. Add kasuri methi, garam masala, and salt.\n5. Fold in paneer gently, simmer for 5 mins and finish with fresh cream.',
+      ingredients: [
+        { name: 'Fresh Paneer', suggestedQuantity: 180, suggestedUnit: 'gram' },
+        { name: 'Butter', suggestedQuantity: 25, suggestedUnit: 'gram' },
+        { name: 'Tomato Onion Gravy', suggestedQuantity: 120, suggestedUnit: 'ml' },
+        { name: 'Fresh Cream', suggestedQuantity: 30, suggestedUnit: 'ml' },
+        { name: 'Capsicum', suggestedQuantity: 40, suggestedUnit: 'gram' },
+        { name: 'Onion', suggestedQuantity: 40, suggestedUnit: 'gram' },
+        { name: 'Kasuri Methi & Spices', suggestedQuantity: 8, suggestedUnit: 'gram' },
+        { name: 'Ginger Garlic Paste', suggestedQuantity: 15, suggestedUnit: 'gram' }
       ]
     };
   }

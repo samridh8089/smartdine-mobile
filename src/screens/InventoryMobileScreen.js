@@ -10,6 +10,9 @@ import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '../lib/supabase';
 import { COLORS, FONTS, formatCurrency } from '../lib/theme';
 import { generateDishRecipeAI } from '../lib/geminiRecipe';
+import { findAliasMatchingInventoryItem } from '../lib/aiRecipeHinglish';
+import { provisionAiDraftIngredientsToInventory } from '../lib/recipeStockPlanner';
+import RecipeBulkPurchaseModal from '../components/RecipeBulkPurchaseModal';
 
 const INVENTORY_CATEGORIES = [
   'Vegetables & Produce',
@@ -20,6 +23,7 @@ const INVENTORY_CATEGORIES = [
   'Bakery & Breads',
   'Beverages & Syrups',
   'Packaging & Disposables',
+  'Housekeeping & Cleaning',
   'General',
 ];
 
@@ -152,6 +156,8 @@ export default function InventoryMobileScreen({ route, navigation }) {
   const [aiRecipeImageUri, setAiRecipeImageUri] = useState(null);
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiDraftRecipe, setAiDraftRecipe] = useState(null);
+  const [aiRecipeLang, setAiRecipeLang] = useState('english');
+  const [showBatchPlannerModal, setShowBatchPlannerModal] = useState(false);
 
   const isOwnerOrManager = profile.role === 'owner' || profile.role === 'manager' || profile.role === 'super_admin';
 
@@ -211,11 +217,12 @@ export default function InventoryMobileScreen({ route, navigation }) {
     }
 
     try {
-      // 1. Raw Inventory Items
+      // 1. Raw Inventory Items (active items only; soft-deleted items are reactivated on demand)
       const { data: invData, error: invErr } = await supabase
         .from('inventory_items')
         .select('*')
         .eq('restaurant_id', restaurantId)
+        .neq('is_active', false)
         .order('name');
       if (invErr) console.log('inv error:', invErr);
       setInventoryItems(invData || []);
@@ -238,14 +245,36 @@ export default function InventoryMobileScreen({ route, navigation }) {
       if (recErr) console.log('rec error:', recErr);
       setRecipes(recData || []);
 
-      // 4. Menu Items
+      // 4. Menu Items (with variants so variant-level recipes show complete names)
       const { data: mData, error: mErr } = await supabase
         .from('menu_items')
         .select('id, name, price, category_id, image_url')
         .eq('restaurant_id', restaurantId)
         .order('name');
       if (mErr) console.log('menu error:', mErr);
-      setMenuItems(mData || []);
+
+      let enrichedMenu = mData || [];
+      if (enrichedMenu.length > 0) {
+        try {
+          const { data: vData } = await supabase
+            .from('menu_item_variants')
+            .select('id, menu_item_id, name, price')
+            .in('menu_item_id', enrichedMenu.map(m => m.id));
+          if (Array.isArray(vData) && vData.length > 0) {
+            const vMap = new Map();
+            vData.forEach(v => {
+              const list = vMap.get(v.menu_item_id) || [];
+              list.push(v);
+              vMap.set(v.menu_item_id, list);
+            });
+            enrichedMenu = enrichedMenu.map(m => ({
+              ...m,
+              variants: vMap.get(m.id) || []
+            }));
+          }
+        } catch {}
+      }
+      setMenuItems(enrichedMenu);
 
     } catch (e) {
       console.log('[InventoryMobileScreen] load error:', e?.message);
@@ -290,6 +319,18 @@ export default function InventoryMobileScreen({ route, navigation }) {
     if (!itemName.trim()) {
       Alert.alert('Validation Error', 'Please provide an ingredient / item name.');
       return;
+    }
+
+    if (!editingItem?.id) {
+      const activeList = inventoryItems.filter(i => i.is_active !== false);
+      const existingDup = findAliasMatchingInventoryItem(itemName.trim(), activeList);
+      if (existingDup) {
+        Alert.alert(
+          'Duplicate Item Blocked',
+          `"${existingDup.name}" already exists in inventory (matches "${itemName.trim()}"). Please edit or restock "${existingDup.name}" instead.`
+        );
+        return;
+      }
     }
 
     setSavingItem(true);
@@ -726,8 +767,17 @@ export default function InventoryMobileScreen({ route, navigation }) {
         recipeId = newRec.id;
       }
 
-      // Insert updated recipe ingredients
-      const validIngredients = recipeIngredientsList.filter(ri => ri.inventory_item_id && Number(ri.quantity) > 0);
+      // Insert updated recipe ingredients (deduplicated by inventory_item_id)
+      const dedupMap = new Map();
+      for (const ri of recipeIngredientsList.filter(r => r.inventory_item_id && Number(r.quantity) > 0)) {
+        const prev = dedupMap.get(ri.inventory_item_id);
+        if (prev) {
+          prev.quantity = String(parseFloat(((parseFloat(prev.quantity) || 0) + (parseFloat(ri.quantity) || 0)).toFixed(4)));
+        } else {
+          dedupMap.set(ri.inventory_item_id, { ...ri });
+        }
+      }
+      const validIngredients = Array.from(dedupMap.values());
       if (validIngredients.length > 0 && recipeId) {
         const ingredientsToInsert = validIngredients.map(ri => ({
           recipe_id: recipeId,
@@ -808,9 +858,14 @@ export default function InventoryMobileScreen({ route, navigation }) {
 
     setAiGenerating(true);
     try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
       // 1. Generate recipe using direct smart culinary AI engine
       const data = await generateDishRecipeAI(dish || 'Culinary Special', {
-        imageBase64: aiRecipeImageBase64 || undefined
+        imageBase64: aiRecipeImageBase64 || undefined,
+        language: aiRecipeLang,
+        restaurantId,
+        accessToken
       });
 
       if (!data || !data.success || !Array.isArray(data.ingredients)) {
@@ -859,63 +914,36 @@ export default function InventoryMobileScreen({ route, navigation }) {
     const servingSize = aiDraftRecipe.servingSize || '1 Portion';
     const preparationSteps = aiDraftRecipe.preparationSteps || 'Standard culinary preparation';
 
-    let currentInvList = [...inventoryItems];
-    const convertedList = [];
+    // 1. Process, reactivate soft-deleted rows, and auto-provision inventory items cleanly
+    const prov = await provisionAiDraftIngredientsToInventory(
+      {
+        restaurantId,
+        draftIngredients: aiDraftRecipe.ingredients || [],
+        detectCategory: suggestCategoryForIngredient,
+        defaultMinimumStock: 5
+      },
+      supabase
+    );
 
-    // 1. Process and auto-provision inventory items
-    for (const ing of (aiDraftRecipe.ingredients || [])) {
-      const ingNameTrim = (ing.name || '').trim();
-      if (!ingNameTrim) continue;
-
-      let matched = currentInvList.find(inv => inv.id === ing.matchedInventoryItemId) ||
-        currentInvList.find(inv => (inv.name || '').trim().toLowerCase() === ingNameTrim.toLowerCase()) ||
-        currentInvList.find(inv => {
-          const a = (inv.name || '').toLowerCase();
-          const b = ingNameTrim.toLowerCase();
-          return a.includes(b) || b.includes(a);
-        });
-
-      if (!matched) {
-        try {
-          const suggestedCat = suggestCategoryForIngredient(ingNameTrim);
-          const suggestedUnit = ing.suggestedUnit || 'gram';
-
-          const { data: newInvItem, error: createErr } = await supabase
-            .from('inventory_items')
-            .insert([{
-              restaurant_id: restaurantId,
-              name: ingNameTrim,
-              category: suggestedCat,
-              unit: suggestedUnit,
-              current_stock: 0,
-              minimum_stock: 5,
-              cost_per_unit: 0,
-              is_active: true
-            }])
-            .select()
-            .single();
-
-          if (!createErr && newInvItem) {
-            matched = newInvItem;
-            currentInvList.push(newInvItem);
-          }
-        } catch (e) {
-          console.log('[handleApplyAiRecipe] Auto-create ingredient error:', e?.message);
-        }
-      }
-
-      if (matched) {
-        convertedList.push({
-          inventory_item_id: matched.id,
-          name: matched.name,
-          quantity: String(ing.suggestedQuantity || '100'),
-          unit: ing.suggestedUnit || matched.unit || 'gram',
-          cost_per_unit: matched.cost_per_unit || 0
-        });
-      }
+    if (prov.error) {
+      Alert.alert('Inventory Error', prov.error);
+      return;
     }
 
-    setInventoryItems(currentInvList);
+    if (prov.failedItems.length > 0) {
+      const failedNames = prov.failedItems.map(f => `${f.name} (${f.reason})`).join(', ');
+      Alert.alert('Partial Ingredient Warning', `Some ingredients could not be added to inventory: ${failedNames}`);
+    }
+
+    const convertedList = prov.mappedIngredients.map(row => ({
+      inventory_item_id: row.inventory_item_id,
+      name: row.name,
+      quantity: String(row.quantity || '100'),
+      unit: row.unit || 'gram',
+      cost_per_unit: row.cost_per_unit || 0
+    }));
+
+    setInventoryItems(prov.activeItems);
     setRecipeIngredientsList(convertedList);
     setRecipeServingSize(servingSize);
     setRecipePreparationSteps(preparationSteps);
@@ -1411,6 +1439,31 @@ export default function InventoryMobileScreen({ route, navigation }) {
             </View>
           )}
 
+          {recipes.length > 0 && (
+            <TouchableOpacity
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                marginHorizontal: 16,
+                marginTop: 8,
+                paddingVertical: 9,
+                paddingHorizontal: 12,
+                borderRadius: 10,
+                backgroundColor: '#ecfdf5',
+                borderWidth: 1,
+                borderColor: '#6ee7b7'
+              }}
+              onPress={() => setShowBatchPlannerModal(true)}
+            >
+              <Ionicons name="cart-outline" size={16} color="#059669" />
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#059669' }}>
+                Bazaar List & Tally
+              </Text>
+            </TouchableOpacity>
+          )}
+
           {filteredItems.length === 0 ? (
             <View style={styles.centerBox}>
               <MaterialCommunityIcons name="package-variant-closed" size={48} color="#94a3b8" />
@@ -1457,6 +1510,13 @@ export default function InventoryMobileScreen({ route, navigation }) {
               >
                 <Ionicons name="add-circle" size={20} color="#7c3aed" />
                 <Text style={styles.addRecipeBannerText}>+ Configure New Recipe</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.addRecipeBanner, { backgroundColor: '#ecfdf5', borderColor: '#6ee7b7' }]}
+                onPress={() => setShowBatchPlannerModal(true)}
+              >
+                <Ionicons name="cart-outline" size={20} color="#059669" />
+                <Text style={[styles.addRecipeBannerText, { color: '#059669' }]}>Bazaar List & Tally</Text>
               </TouchableOpacity>
             </View>
           }
@@ -2055,6 +2115,30 @@ export default function InventoryMobileScreen({ route, navigation }) {
                 onChangeText={setAiRecipeDishName}
               />
 
+              {/* Recipe Language Toggle (English vs Hinglish) */}
+              <Text style={styles.inputLabel}>Recipe &amp; Ingredients Language</Text>
+              <View style={styles.aiLangRow}>
+                <TouchableOpacity
+                  style={[styles.aiLangBtn, aiRecipeLang === 'english' && styles.aiLangBtnActive]}
+                  onPress={() => setAiRecipeLang('english')}
+                >
+                  <Text style={[styles.aiLangBtnText, aiRecipeLang === 'english' && styles.aiLangBtnTextActive]}>
+                    English
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.aiLangBtn, aiRecipeLang === 'hinglish' && styles.aiLangBtnActive]}
+                  onPress={() => setAiRecipeLang('hinglish')}
+                >
+                  <Text style={[styles.aiLangBtnText, aiRecipeLang === 'hinglish' && styles.aiLangBtnTextActive]}>
+                    Hinglish
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <Text style={styles.aiLangHint}>
+                Hinglish me Paneer, Butter, Boil, Mix jaise easy English words English me hi rahenge.
+              </Text>
+
               {/* Photo Input (Camera / Gallery) */}
               <Text style={styles.inputLabel}>Recipe Photo or Printed Card (Optional)</Text>
               {aiRecipeImageUri ? (
@@ -2143,6 +2227,17 @@ export default function InventoryMobileScreen({ route, navigation }) {
           </View>
         </View>
       </Modal>
+      <RecipeBulkPurchaseModal
+        visible={showBatchPlannerModal}
+        onClose={() => setShowBatchPlannerModal(false)}
+        restaurantId={restaurantId}
+        actorRole={profile?.role || 'manager'}
+        actorName={profile?.full_name || profile?.role || 'Owner'}
+        recipes={recipes}
+        menuItems={menuItems}
+        inventoryItems={inventoryItems}
+        onSuccess={loadInventoryData}
+      />
     </SafeAreaView>
   );
 }
@@ -2395,6 +2490,12 @@ const styles = StyleSheet.create({
   unitPickerCancelText: { fontSize: 13, color: '#64748b', fontWeight: '600' },
   // Smart Recipe AI Modal
   aiSubtitle: { fontSize: 12, color: '#64748b', lineHeight: 16, marginBottom: 10 },
+  aiLangRow: { flexDirection: 'row', gap: 8, marginBottom: 4 },
+  aiLangBtn: { flex: 1, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: '#ddd6fe', backgroundColor: '#f8fafc', alignItems: 'center' },
+  aiLangBtnActive: { backgroundColor: '#7c3aed', borderColor: '#7c3aed' },
+  aiLangBtnText: { fontSize: 12, fontWeight: '700', color: '#475569' },
+  aiLangBtnTextActive: { color: '#ffffff' },
+  aiLangHint: { fontSize: 10, color: '#64748b', marginBottom: 10 },
   aiPhotoRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
   aiPhotoBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#f5f3ff', paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: '#ddd6fe' },
   aiPhotoBtnText: { fontSize: 12, fontWeight: '700', color: '#7c3aed' },

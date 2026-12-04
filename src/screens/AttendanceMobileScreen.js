@@ -44,7 +44,8 @@ export default function AttendanceMobileScreen({ route, navigation }) {
     };
   }, []);
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const nowLocal = new Date();
+  const todayStr = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
 
   const loadAttendance = useCallback(async () => {
     if (!restaurantId || !profile?.id) {
@@ -54,15 +55,29 @@ export default function AttendanceMobileScreen({ route, navigation }) {
     }
 
     try {
-      // 1. Fetch restaurant settings attendo attendance
-      const { data: rest, error } = await supabase
+      // 1. Authoritative check in staff_attendance table
+      const { data: tableRec } = await supabase
+        .from('staff_attendance')
+        .select('*')
+        .eq('restaurant_id', restaurantId)
+        .eq('staff_id', profile.id)
+        .eq('date', todayStr)
+        .maybeSingle();
+
+      if (tableRec) {
+        setTodayAttendance(tableRec);
+        return;
+      }
+
+      // 2. Fallback to restaurant settings attendance_records metadata
+      const { data: rest } = await supabase
         .from('restaurants')
         .select('id, name, settings')
         .eq('id', restaurantId)
         .maybeSingle();
 
       if (rest) {
-        const list = rest?.settings?.attendo?.attendance || [];
+        const list = rest?.settings?.attendo?.attendance_records || rest?.settings?.attendo?.attendance || [];
         const myToday = list.find(
           a => (a.staff_id === profile.id || a.staff_id === profile.profile_id) && a.date === todayStr
         );
@@ -108,7 +123,7 @@ export default function AttendanceMobileScreen({ route, navigation }) {
       const base64Data = asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : asset.uri;
 
       // Call secure backend punch API
-      const endpoint = `${CONFIG.API_URL || ''}/api/attendance/punch`;
+      const endpoint = `${CONFIG.API_BASE_URL || ''}/api/attendance/punch`;
       let punchSuccess = false;
       let recordedAttendance = null;
 
@@ -138,51 +153,37 @@ export default function AttendanceMobileScreen({ route, navigation }) {
         }
       } catch (apiErr) {
         console.log('[AttendanceScreen] Backend API failed, falling back to direct DB:', apiErr?.message);
-        
-        // Direct DB fallback
+
+        // Direct DB fallback in staff_attendance (never dump base64 into settings JSON)
         const nowIso = new Date().toISOString();
-        let fallbackRecord;
-
-        if (punchType === 'out' && todayAttendance) {
-          fallbackRecord = {
-            ...todayAttendance,
-            punch_out_time: nowIso,
-            updated_at: nowIso
-          };
-        } else {
-          fallbackRecord = {
-            id: `att_${profile.id}_${todayStr}`,
-            restaurant_id: restaurantId,
-            staff_id: profile.id,
-            date: todayStr,
-            punch_in_time: nowIso,
-            punch_out_time: null,
-            status: 'present',
-            marked_by_type: 'self',
-            selfie_url: base64Data,
-            created_at: nowIso,
-            updated_at: nowIso
-          };
-        }
-
-        const { data: rest } = await supabase.from('restaurants').select('settings').eq('id', restaurantId).single();
-        if (rest) {
-          const list = rest.settings?.attendo?.attendance || [];
-          const filtered = list.filter(a => !(a.staff_id === profile.id && a.date === todayStr));
-          filtered.push(fallbackRecord);
-
-          await supabase.from('restaurants').update({
-            settings: {
-              ...rest.settings,
-              attendo: {
-                ...(rest.settings?.attendo || {}),
-                attendance: filtered
-              }
+        const safeRecord = punchType === 'out' && todayAttendance
+          ? {
+              ...todayAttendance,
+              punch_out_time: nowIso,
+              updated_at: nowIso
             }
-          }).eq('id', restaurantId);
+          : {
+              restaurant_id: restaurantId,
+              staff_id: profile.id,
+              date: todayStr,
+              punch_in_time: nowIso,
+              punch_out_time: null,
+              status: 'present',
+              marked_by_type: 'self',
+              selfie_url: null,
+              created_at: nowIso,
+              updated_at: nowIso
+            };
 
+        const { data: upserted, error: upsertErr } = await supabase
+          .from('staff_attendance')
+          .upsert(safeRecord, { onConflict: 'staff_id,date' })
+          .select()
+          .maybeSingle();
+
+        if (!upsertErr && upserted) {
           punchSuccess = true;
-          recordedAttendance = fallbackRecord;
+          recordedAttendance = upserted;
         }
       }
 
