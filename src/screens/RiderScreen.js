@@ -114,6 +114,7 @@ export default function RiderScreen({ navigation, route }) {
   const [toastMsg, setToastMsg] = useState(null);
   const [restaurantSettings, setRestaurantSettings] = useState(null);
   const [showCashModal, setShowCashModal] = useState(false);
+  const [syncDiag, setSyncDiag] = useState('');
 
   const profile = resolvedProfile;
 
@@ -264,6 +265,7 @@ export default function RiderScreen({ navigation, route }) {
       // Primary source (matches Web /rider portal): Server API using admin privileges,
       // bypassing order RLS restrictions on riders & merging delivery_dispatches + aliases.
       let serverApiLoaded = false;
+      let apiFailureDiag = '';
       try {
         const riderQuery = `&riderId=${encodeURIComponent(curProfile?.id || '')}&riderName=${encodeURIComponent(curProfile?.full_name || curProfile?.name || '')}`;
         const apiResp = await fetchWithAuth(
@@ -274,12 +276,27 @@ export default function RiderScreen({ navigation, route }) {
           const apiJson = await apiResp.json();
           if (apiJson?.success && Array.isArray(apiJson.orders)) {
             serverApiLoaded = true;
+            const d = apiJson.diagnostics;
+            const diagSummary = d
+              ? `API ${apiJson.orders.length}/${d.totalRows} (new:${d.skippedNew} · unassg:${d.skippedUnassigned} · other:${d.skippedOtherRider})`
+              : `API ${apiJson.orders.length}`;
             if (isMountedRef.current) {
               setOrders(apiJson.orders);
+              setSyncDiag(diagSummary);
             }
+          } else {
+            apiFailureDiag = `API payload: ${apiJson?.error || 'invalid'}`;
           }
+        } else {
+          let errBody = '';
+          try {
+            const errJson = await apiResp.json();
+            errBody = errJson?.error || '';
+          } catch {}
+          apiFailureDiag = `API ${apiResp.status}${errBody ? `: ${errBody}` : ''}`;
         }
       } catch (apiErr) {
+        apiFailureDiag = `API net: ${apiErr?.message || 'failed'}`;
         console.log('[RiderScreen] Primary API load fallback to direct DB:', apiErr?.message);
       }
 
@@ -293,6 +310,8 @@ export default function RiderScreen({ navigation, route }) {
       const slaMinutesOverride = Number(restSettings?.delivery_sla_minutes || 0) > 0
         ? Number(restSettings.delivery_sla_minutes)
         : null;
+      const fallbackOrFilter =
+        'order_type.eq.delivery,table_name.ilike.%delivery%,takeaway_notes.ilike.%[DELIVERY]%,takeaway_notes.ilike.%RIDER_ID:%';
 
       // Offline / network fallback: direct Supabase query + delivery_dispatches join
       let [activeRes, historyRes] = await Promise.all([
@@ -300,7 +319,7 @@ export default function RiderScreen({ navigation, route }) {
           .from('orders')
           .select(orderSelect)
           .eq('restaurant_id', activeRestaurantId)
-          .or('order_type.eq.delivery,takeaway_notes.ilike.%[DELIVERY]%')
+          .or(fallbackOrFilter)
           .neq('status', 'completed')
           .neq('status', 'cancelled')
           .order('created_at', { ascending: false })
@@ -309,7 +328,7 @@ export default function RiderScreen({ navigation, route }) {
           .from('orders')
           .select(orderSelect)
           .eq('restaurant_id', activeRestaurantId)
-          .or('order_type.eq.delivery,takeaway_notes.ilike.%[DELIVERY]%')
+          .or(fallbackOrFilter)
           .gte('created_at', win.startIso)
           .lte('created_at', win.endIso)
           .order('created_at', { ascending: false })
@@ -323,7 +342,7 @@ export default function RiderScreen({ navigation, route }) {
             .from('orders')
             .select(fallbackOrderSelect)
             .eq('restaurant_id', activeRestaurantId)
-            .or('order_type.eq.delivery,takeaway_notes.ilike.%[DELIVERY]%')
+            .or(fallbackOrFilter)
             .neq('status', 'completed')
             .neq('status', 'cancelled')
             .order('created_at', { ascending: false })
@@ -332,7 +351,7 @@ export default function RiderScreen({ navigation, route }) {
             .from('orders')
             .select(fallbackOrderSelect)
             .eq('restaurant_id', activeRestaurantId)
-            .or('order_type.eq.delivery,takeaway_notes.ilike.%[DELIVERY]%')
+            .or(fallbackOrFilter)
             .gte('created_at', win.startIso)
             .lte('created_at', win.endIso)
             .order('created_at', { ascending: false })
@@ -342,6 +361,9 @@ export default function RiderScreen({ navigation, route }) {
 
       if (activeRes.error && historyRes.error) {
         console.log('[RiderScreen] Fetch error:', activeRes.error.message);
+        if (isMountedRef.current) {
+          setSyncDiag(`${apiFailureDiag ? `${apiFailureDiag} · ` : ''}DB: ${activeRes.error.message}`);
+        }
         return;
       }
 
@@ -355,7 +377,7 @@ export default function RiderScreen({ navigation, route }) {
         try {
           const { data: dispatchRows } = await supabase
             .from('delivery_dispatches')
-            .select('order_id, rider_name, rider_phone, delivery_status, delivery_fee, customer_lat, customer_lng')
+            .select('order_id, provider, rider_name, rider_phone, delivery_status, delivery_fee, drop_address')
             .in('order_id', orderIds);
           for (const d of dispatchRows || []) {
             dispatchByOrderId[d.order_id] = d;
@@ -367,6 +389,10 @@ export default function RiderScreen({ navigation, route }) {
         .map(order => ({ ...order, delivery_dispatch: dispatchByOrderId[order.id] || null }))
         .filter(order => doesOrderBelongToRider({ order, profile: curProfile, restaurantSettings: restSettings }))
         .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+      if (isMountedRef.current) {
+        setSyncDiag(`${apiFailureDiag ? `${apiFailureDiag} · ` : ''}DB ${rawOrders.length}/${mergedMap.size}`);
+      }
 
       const formatted = rawOrders.map(order => {
         const notes = order.takeaway_notes || '';
@@ -380,8 +406,8 @@ export default function RiderScreen({ navigation, route }) {
 
         const { lat: customerLat, lng: customerLng } = resolveDropCoordinates({
           notes,
-          customerLat: order.delivery_dispatch?.customer_lat,
-          customerLng: order.delivery_dispatch?.customer_lng,
+          customerLat: order.delivery_dispatch?.drop_address?.latitude ?? order.delivery_dispatch?.customer_lat,
+          customerLng: order.delivery_dispatch?.drop_address?.longitude ?? order.delivery_dispatch?.customer_lng,
           deliveryAddress: cleanAddress,
           pickupLat,
           pickupLng,
@@ -1034,6 +1060,11 @@ export default function RiderScreen({ navigation, route }) {
               <Text style={styles.emptyTitle}>
                 {tab === 'active' ? 'No active deliveries' : 'No delivered orders in selected range'}
               </Text>
+              {syncDiag ? (
+                <Text style={{ marginTop: 8, fontSize: 11, color: '#94a3b8', textAlign: 'center', paddingHorizontal: 16 }}>
+                  {syncDiag}
+                </Text>
+              ) : null}
             </View>
           }
         />
