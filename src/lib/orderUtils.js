@@ -762,3 +762,89 @@ export function formatShortOrderTime(isoStr, timeZone = 'Asia/Kolkata') {
     return `${dt.getHours()}:${String(dt.getMinutes()).padStart(2, '0')}`;
   }
 }
+
+export const MOBILE_STATUS_RANK = {
+  new: 0,
+  pending: 0,
+  accepted: 1,
+  preparing: 2,
+  ready: 3,
+  served: 4,
+  completed: 5,
+  cancelled: 6,
+};
+
+/**
+ * Merges incoming DB orders against an active optimistic map so stale snapshots
+ * never cause flicker back to older statuses during cross-device transitions.
+ */
+export function mergeOptimisticOrders(rawOrders = [], optimisticMap, ttlMs = 15000) {
+  const list = Array.isArray(rawOrders) ? rawOrders : [];
+  if (!optimisticMap) return list;
+  const now = Date.now();
+
+  return list.map(o => {
+    const opt = optimisticMap.get(o.id);
+    if (!opt) return o;
+    if (now - (opt.timestamp || 0) > ttlMs) {
+      optimisticMap.delete(o.id);
+      return o;
+    }
+
+    const dbRank = MOBILE_STATUS_RANK[o.status] ?? -1;
+    const optRank = opt.status ? (MOBILE_STATUS_RANK[opt.status] ?? -1) : -1;
+    const shouldHoldStatus = Boolean(
+      opt.status &&
+      optRank > dbRank &&
+      o.status !== 'cancelled'
+    );
+
+    const nextStatus = shouldHoldStatus ? opt.status : o.status;
+    const nextPaymentStatus = opt.payment_status && o.payment_status !== 'paid' ? opt.payment_status : o.payment_status;
+    const nextPaymentMethod = opt.payment_method || o.payment_method;
+
+    if (!shouldHoldStatus && (!opt.payment_status || o.payment_status === opt.payment_status)) {
+      optimisticMap.delete(o.id);
+      return o;
+    }
+
+    const rawBatches = Array.isArray(o.order_batches) ? o.order_batches : (Array.isArray(o.batches) ? o.batches : null);
+    const patchedBatches = rawBatches && shouldHoldStatus
+      ? rawBatches.map(b => (b.status === 'cancelled' || (MOBILE_STATUS_RANK[b.status] ?? -1) >= optRank ? b : { ...b, status: nextStatus }))
+      : rawBatches;
+
+    return {
+      ...o,
+      status: nextStatus,
+      payment_status: nextPaymentStatus,
+      payment_method: nextPaymentMethod,
+      ...(Array.isArray(o.order_batches) ? { order_batches: patchedBatches } : {}),
+      ...(Array.isArray(o.batches) ? { batches: patchedBatches } : {}),
+    };
+  });
+}
+
+/**
+ * Resolves authoritative promo discount & offer code for a Web or Mobile order object.
+ */
+export function getOrderDiscountDetails(order) {
+  if (!order) return { discountAmount: 0, offerCode: '' };
+  let discountAmount = Number(
+    Math.max(Number(order.discount_total || 0), Number(order.discount_amount || 0), 0).toFixed(2)
+  );
+  let offerCode = order.offer_code ? String(order.offer_code).trim() : '';
+
+  const textBlob = `${order.special_instructions || ''} | ${order.notes || ''} | ${order.takeaway_notes || ''}`;
+  const promoMatch = textBlob.match(/PROMO\s+OFFER:\s*([A-Z0-9_-]+)(?:\s*\(\s*-?[₹$€£]?\s*(\d+(?:\.\d+)?)\s*\))?/i);
+  if (promoMatch) {
+    if (!offerCode && promoMatch[1]) offerCode = promoMatch[1].trim();
+    if (discountAmount <= 0 && promoMatch[2]) {
+      const parsedAmt = Number(promoMatch[2]);
+      if (Number.isFinite(parsedAmt) && parsedAmt > 0) {
+        discountAmount = Number(parsedAmt.toFixed(2));
+      }
+    }
+  }
+
+  return { discountAmount, offerCode };
+}

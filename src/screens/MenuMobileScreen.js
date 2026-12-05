@@ -27,6 +27,7 @@ export default function MenuMobileScreen({ route, navigation }) {
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [selectedItem, setSelectedItem] = useState(null);
   const [updatingItemId, setUpdatingItemId] = useState(null);
+  const [failedImageIds, setFailedImageIds] = useState({});
 
   // Add / Edit Item Modal States
   const [showItemModal, setShowItemModal] = useState(false);
@@ -806,8 +807,12 @@ export default function MenuMobileScreen({ route, navigation }) {
       >
         <View style={styles.itemCardContent}>
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            {!!item.image_url && (
-              <Image source={{ uri: item.image_url }} style={styles.dishListThumb} />
+            {!!item.image_url && !String(item.image_url).toLowerCase().includes('dish-placeholder.svg') && !failedImageIds[item.id] && (
+              <Image
+                source={{ uri: item.image_url }}
+                style={styles.dishListThumb}
+                onError={() => setFailedImageIds(prev => (prev[item.id] ? prev : { ...prev, [item.id]: true }))}
+              />
             )}
             <View style={{ flex: 1 }}>
               {/* Veg / Non-Veg Icon & Title */}
@@ -887,7 +892,7 @@ export default function MenuMobileScreen({ route, navigation }) {
         <View style={{ flex: 1 }}>
           <Text style={styles.headerTitle}>Menu Management</Text>
           <Text style={styles.headerSub}>
-            {menuItems.length} items · {categories.length} categories
+            {menuItems.length} items · {categories.length} Menu
           </Text>
         </View>
         <TouchableOpacity
@@ -1037,8 +1042,12 @@ export default function MenuMobileScreen({ route, navigation }) {
                 </View>
 
                 <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
-                  {!!selectedItem.image_url && (
-                    <Image source={{ uri: selectedItem.image_url }} style={styles.dishModalDetailImage} />
+                  {!!selectedItem.image_url && !String(selectedItem.image_url).toLowerCase().includes('dish-placeholder.svg') && !failedImageIds[selectedItem.id] && (
+                    <Image
+                      source={{ uri: selectedItem.image_url }}
+                      style={styles.dishModalDetailImage}
+                      onError={() => setFailedImageIds(prev => (prev[selectedItem.id] ? prev : { ...prev, [selectedItem.id]: true }))}
+                    />
                   )}
 
                   {/* Category & Availability Banner */}

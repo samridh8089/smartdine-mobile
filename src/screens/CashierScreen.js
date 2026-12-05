@@ -1,4 +1,4 @@
-import { getFormattedOrderId, getAuthoritativeOrderTotal } from '../lib/orderUtils';
+import { getFormattedOrderId, getAuthoritativeOrderTotal, mergeOptimisticOrders, getOrderDiscountDetails } from '../lib/orderUtils';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
@@ -31,9 +31,18 @@ export default function CashierScreen({ route }) {
   const [paymentMode, setPaymentMode] = useState('cash'); // 'cash' | 'upi' | 'card'
   const [settling, setSettling] = useState(false);
   const isSettlingRef = useRef(false);
+  const optimisticOrdersRef = useRef(new Map());
+  const isReloadingRef = useRef(false);
+  const pendingReloadRef = useRef(false);
+  const reloadTimerRef = useRef(null);
 
   const loadOrders = useCallback(async () => {
     if (!restaurantId) { setLoading(false); return; }
+    if (isReloadingRef.current) {
+      pendingReloadRef.current = true;
+      return;
+    }
+    isReloadingRef.current = true;
     try {
       const { data } = await supabase
         .from('orders')
@@ -43,33 +52,53 @@ export default function CashierScreen({ route }) {
         .order('created_at', { ascending: false })
         .limit(100);
 
-      mobileCache.set(`cashier_${restaurantId}`, data || []);
-      setOrders(data || []);
+      const merged = mergeOptimisticOrders(data || [], optimisticOrdersRef.current, 15000);
+      mobileCache.set(`cashier_${restaurantId}`, merged);
+      setOrders(merged);
     } catch (e) {
       console.log('Cashier load error:', e?.message);
     } finally {
+      isReloadingRef.current = false;
       setLoading(false);
       setRefreshing(false);
+      if (pendingReloadRef.current) {
+        pendingReloadRef.current = false;
+        setTimeout(() => loadOrders(), 120);
+      }
     }
   }, [restaurantId]);
+
+  const scheduleLoadOrders = useCallback(() => {
+    if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
+    reloadTimerRef.current = setTimeout(() => {
+      loadOrders();
+    }, 250);
+  }, [loadOrders]);
 
   useEffect(() => {
     loadOrders();
 
     if (!restaurantId) return;
     const sub = supabase.channel('cashier-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: `restaurant_id=eq.${restaurantId}` }, loadOrders)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: `restaurant_id=eq.${restaurantId}` }, scheduleLoadOrders)
       .subscribe();
 
     const timer = setInterval(loadOrders, 30000);
-    return () => { clearInterval(timer); supabase.removeChannel(sub); };
-  }, [restaurantId, loadOrders]);
+    return () => {
+      if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
+      clearInterval(timer);
+      supabase.removeChannel(sub);
+    };
+  }, [restaurantId, loadOrders, scheduleLoadOrders]);
 
   const billDetails = useMemo(() => {
     if (!selectedOrderForBill) return null;
     const total = getAuthoritativeOrderTotal(selectedOrderForBill);
+    const { discountAmount, offerCode } = getOrderDiscountDetails(selectedOrderForBill);
     const subtotal = Number(selectedOrderForBill.subtotal) || (total > 0 ? total / 1.05 : 0);
-    const totalTax = Number(selectedOrderForBill.tax) || (total - subtotal);
+    const totalTax = (selectedOrderForBill.tax_total != null || selectedOrderForBill.gst != null || selectedOrderForBill.tax != null)
+      ? Number(selectedOrderForBill.tax_total ?? selectedOrderForBill.gst ?? selectedOrderForBill.tax ?? 0)
+      : Math.max(0, total - Math.max(0, subtotal - discountAmount));
     const cgst = Number((totalTax / 2).toFixed(2));
     const sgst = Number((totalTax / 2).toFixed(2));
     const roundOff = Number((Math.round(total) - total).toFixed(2));
@@ -87,6 +116,8 @@ export default function CashierScreen({ route }) {
 
     return {
       subtotal: Math.round(subtotal),
+      discountAmount,
+      offerCode,
       cgst,
       sgst,
       totalTax: Math.round(totalTax),
@@ -97,6 +128,8 @@ export default function CashierScreen({ route }) {
   }, [selectedOrderForBill, splitGuests]);
 
   async function verifyPayment(orderId) {
+    optimisticOrdersRef.current.set(orderId, { payment_status: 'paid', timestamp: Date.now() });
+    setOrders(prev => prev.map(o => o.id === orderId ? { ...o, payment_status: 'paid' } : o));
     setActionLoading(p => ({ ...p, [orderId]: true }));
     try {
       const { error } = await supabase
@@ -104,94 +137,115 @@ export default function CashierScreen({ route }) {
         .update({ payment_status: 'paid' })
         .eq('id', orderId);
       if (error) throw error;
-      await loadOrders();
+      scheduleLoadOrders();
     } catch (e) {
+      optimisticOrdersRef.current.delete(orderId);
       Alert.alert('Error', e.message || 'Payment verification failed');
+      loadOrders();
     } finally {
       setActionLoading(p => ({ ...p, [orderId]: false }));
     }
   }
 
   async function completeOrder(orderId) {
+    optimisticOrdersRef.current.set(orderId, { status: 'completed', payment_status: 'paid', timestamp: Date.now() });
+    setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: 'completed', payment_status: 'paid' } : o));
     setActionLoading(p => ({ ...p, [orderId]: true }));
     try {
-      const { error } = await supabase
-        .from('orders')
-        .update({ status: 'completed', payment_status: 'paid' })
-        .eq('id', orderId);
-      if (error) throw error;
+      let settledViaApi = false;
+      try {
+        const res = await fetchWithAuth('/api/staff/update-order-status', {
+          method: 'POST',
+          body: JSON.stringify({ orderId, newStatus: 'completed', paymentStatus: 'paid', staffName: 'Cashier' })
+        });
+        if (res.ok) settledViaApi = true;
+      } catch (_) {}
 
-      await supabase
-        .from('order_batches')
-        .update({ status: 'completed' })
-        .eq('order_id', orderId);
+      if (!settledViaApi) {
+        const { error } = await supabase
+          .from('orders')
+          .update({ status: 'completed', payment_status: 'paid' })
+          .eq('id', orderId);
+        if (error) throw error;
 
-      // P1-07: Table status lifecycle sync — release table upon completion
-      const ord = orders.find(o => o.id === orderId);
-      if (ord?.table_id) {
-        try {
-          fetchWithAuth('/api/staff/update-order-status', {
-            method: 'POST',
-            body: JSON.stringify({
-              orderId,
-              newStatus: 'completed',
-              staffName: 'Cashier'
-            })
-          }).catch(() => {});
-        } catch (_) {}
+        await supabase
+          .from('order_batches')
+          .update({ status: 'completed' })
+          .eq('order_id', orderId);
       }
 
-      await loadOrders();
+      scheduleLoadOrders();
     } catch (e) {
+      optimisticOrdersRef.current.delete(orderId);
       Alert.alert('Error', e.message || 'Could not complete order');
+      loadOrders();
     } finally {
       setActionLoading(p => ({ ...p, [orderId]: false }));
     }
   }
 
   async function handleSettleOrder(orderId, mode = 'cash') {
+    if (isSettlingRef.current) return;
+    isSettlingRef.current = true;
     setSettling(true);
+    optimisticOrdersRef.current.set(orderId, {
+      status: 'completed',
+      payment_status: 'paid',
+      payment_method: mode,
+      timestamp: Date.now(),
+    });
+    setOrders(prev => prev.map(o => o.id === orderId ? {
+      ...o,
+      status: 'completed',
+      payment_status: 'paid',
+      payment_method: mode,
+    } : o));
     try {
       const now = new Date().toISOString();
-      const { error } = await supabase
-        .from('orders')
-        .update({
-          status: 'completed',
-          payment_status: 'paid',
-          payment_method: mode,
-          updated_at: now,
-        })
-        .eq('id', orderId);
-      if (error) throw error;
+      let apiDone = false;
+      try {
+        const res = await fetchWithAuth('/api/staff/update-order-status', {
+          method: 'POST',
+          body: JSON.stringify({
+            orderId,
+            newStatus: 'completed',
+            paymentStatus: 'paid',
+            paymentMethod: mode,
+            staffName: 'Cashier'
+          })
+        });
+        if (res.ok) apiDone = true;
+      } catch (_) {}
 
-      await supabase
-        .from('order_batches')
-        .update({ status: 'completed' })
-        .eq('order_id', orderId)
-        .neq('status', 'cancelled');
+      if (!apiDone) {
+        const { error } = await supabase
+          .from('orders')
+          .update({
+            status: 'completed',
+            payment_status: 'paid',
+            payment_method: mode,
+            updated_at: now,
+          })
+          .eq('id', orderId);
+        if (error) throw error;
 
-      // P1-07: Table status lifecycle sync — release table upon settlement
-      const ord = orders.find(o => o.id === orderId);
-      if (ord?.table_id) {
-        try {
-          fetchWithAuth('/api/staff/update-order-status', {
-            method: 'POST',
-            body: JSON.stringify({
-              orderId,
-              newStatus: 'completed',
-              staffName: 'Cashier'
-            })
-          }).catch(() => {});
-        } catch (_) {}
+        await supabase
+          .from('order_batches')
+          .update({ status: 'completed' })
+          .eq('order_id', orderId)
+          .neq('status', 'cancelled');
       }
 
       Alert.alert('Payment Settled 🎉', `Order #${orderId.slice(0, 6)} settled successfully via ${mode.toUpperCase()}. Receipt ready.`);
       setSelectedOrderForBill(null);
       setIsSplitting(false);
-      await loadOrders();
+      scheduleLoadOrders();
     } catch (e) {
+      optimisticOrdersRef.current.delete(orderId);
       Alert.alert('Settlement Failed', e?.message || 'Could not complete settlement.');
+      loadOrders();
     } finally {
+      isSettlingRef.current = false;
       setSettling(false);
     }
   }
@@ -404,6 +458,16 @@ export default function CashierScreen({ route }) {
                     <Text style={styles.summaryLabel}>Subtotal</Text>
                     <Text style={styles.summaryVal}>{formatCurrency(billDetails?.subtotal || 0)}</Text>
                   </View>
+                  {billDetails?.discountAmount > 0 && (
+                    <View style={styles.summaryLine}>
+                      <Text style={[styles.summaryLabel, { color: '#059669', fontWeight: '700' }]}>
+                        Promo Discount{billDetails.offerCode ? ` (${billDetails.offerCode})` : ''}
+                      </Text>
+                      <Text style={[styles.summaryVal, { color: '#059669', fontWeight: '700' }]}>
+                        -{formatCurrency(billDetails.discountAmount)}
+                      </Text>
+                    </View>
+                  )}
                   <View style={styles.summaryLine}>
                     <Text style={styles.summaryLabel}>CGST (2.5%)</Text>
                     <Text style={styles.summaryVal}>{formatCurrency(billDetails?.cgst || 0)}</Text>

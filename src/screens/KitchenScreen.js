@@ -58,8 +58,16 @@ export default function KitchenScreen({ route }) {
   const isInitialLoadDone = useRef(false);
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const optimisticBatches = useRef(new Map()); // Map<batchId, { status: string, staffName?: string, timestamp: number }>
+  const bellOnRef = useRef(bellOn);
+  const isReloadingRef = useRef(false);
+  const pendingReloadRef = useRef(false);
+  const reloadTimerRef = useRef(null);
+  const activeBatchOrderIdsRef = useRef(new Set());
 
   // ─── 3. useCallback Declarations ──────────────────────────────────────
+  useEffect(() => {
+    bellOnRef.current = bellOn;
+  }, [bellOn]);
   const savePendingQueue = useCallback(async (queue) => {
     setPendingQueue(queue);
     try {
@@ -75,6 +83,11 @@ export default function KitchenScreen({ route }) {
       setRefreshing(false);
       return;
     }
+    if (isReloadingRef.current) {
+      pendingReloadRef.current = true;
+      return;
+    }
+    isReloadingRef.current = true;
     try {
       // order_batches does NOT have restaurant_id — filter via orders join & include order_items
       const { data, error } = await supabase
@@ -96,6 +109,10 @@ export default function KitchenScreen({ route }) {
       const rawBatches = data || [];
       const now = Date.now();
       const STATUS_RANK = { new: 0, pending: 0, accepted: 1, preparing: 2, ready: 3, served: 4, completed: 5, cancelled: 99 };
+
+      const nextActiveOrderIds = new Set();
+      rawBatches.forEach(b => { if (b.order_id) nextActiveOrderIds.add(b.order_id); });
+      activeBatchOrderIdsRef.current = nextActiveOrderIds;
 
       const batches = rawBatches
         .filter(b =>
@@ -144,7 +161,7 @@ export default function KitchenScreen({ route }) {
         readyOrders: readyB
       });
 
-      // Check for new orders to trigger bell
+      // Check for new orders to trigger bell (read via ref to keep subscription stable)
       let hasNew = false;
       newB.forEach(b => {
         if (!knownNewIds.current.has(b.id)) {
@@ -155,7 +172,7 @@ export default function KitchenScreen({ route }) {
         }
       });
       isInitialLoadDone.current = true;
-      if (hasNew && bellOn) {
+      if (hasNew && bellOnRef.current) {
         setHasNewOrder(true);
         startAlarm('new_order', '🔔 New Kitchen Order!', 'A new order needs kitchen attention');
         Vibration.vibrate([0, 1000, 500, 1000]);
@@ -168,10 +185,22 @@ export default function KitchenScreen({ route }) {
       console.log('KDS load error:', e?.message);
       setIsOffline(true);
     } finally {
+      isReloadingRef.current = false;
       setLoading(false);
       setRefreshing(false);
+      if (pendingReloadRef.current) {
+        pendingReloadRef.current = false;
+        setTimeout(() => loadOrders(), 120);
+      }
     }
-  }, [restaurantId, bellOn]);
+  }, [restaurantId]);
+
+  const scheduleLoadOrders = useCallback(() => {
+    if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
+    reloadTimerRef.current = setTimeout(() => {
+      loadOrders();
+    }, 250);
+  }, [loadOrders]);
 
   // Flush pending offline queue when online
   const flushPendingQueue = useCallback(async () => {
@@ -273,14 +302,19 @@ export default function KitchenScreen({ route }) {
 
     if (!restaurantId) return;
 
-    // Subscribe to order_batches changes — filter via orders.restaurant_id at app level
+    // Subscribe cleanly with debounced single-flight reloads & restaurant-scoped batch filtering
     const channel = supabase
       .channel(`kds-realtime-${restaurantId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'order_batches' }, loadOrders)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'order_batches' }, (payload) => {
+        const b = payload?.new || payload?.old;
+        if (payload?.eventType === 'INSERT' || (b?.order_id && activeBatchOrderIdsRef.current.has(b.order_id))) {
+          scheduleLoadOrders();
+        }
+      })
       .on('postgres_changes', {
         event: '*', schema: 'public', table: 'orders',
         filter: `restaurant_id=eq.${restaurantId}`,
-      }, loadOrders)
+      }, scheduleLoadOrders)
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
           setIsOffline(false);
@@ -292,11 +326,12 @@ export default function KitchenScreen({ route }) {
     const timer = setInterval(loadOrders, 30000);
 
     return () => {
+      if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
       clearInterval(timer);
       supabase.removeChannel(channel);
       stopAllAlarms();
     };
-  }, [loadOrders, restaurantId]);
+  }, [loadOrders, scheduleLoadOrders, restaurantId]);
 
   const updateBatchStatus = async (batch, newStatus) => {
     const targetId = batch.id;

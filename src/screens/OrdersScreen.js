@@ -1,4 +1,4 @@
-import { getFormattedOrderId, getAuthoritativeOrderTotal } from '../lib/orderUtils';
+import { getFormattedOrderId, getAuthoritativeOrderTotal, mergeOptimisticOrders, getOrderDiscountDetails } from '../lib/orderUtils';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
@@ -61,7 +61,11 @@ export default function OrdersScreen({ route }) {
   const knownCallIds = useRef(new Set());
   const isInitialOrdersLoadDone = useRef(false);
   const isInitialCallsLoadDone = useRef(false);
-  const optimisticOrderUpdates = useRef(new Map()); // Map<orderId, { status: string, timestamp: number }>
+  const optimisticOrderUpdates = useRef(new Map()); // Map<orderId, { status: string, payment_status?: string, payment_method?: string, timestamp: number }>
+  const isReloadingRef = useRef(false);
+  const pendingReloadRef = useRef(false);
+  const reloadTimerRef = useRef(null);
+  const knownOrderIdsRef = useRef(new Set());
 
   // ─── 3. useCallback Declarations ──────────────────────────────────────
   const savePendingQueue = useCallback(async (queue) => {
@@ -87,6 +91,11 @@ export default function OrdersScreen({ route }) {
 
   const loadOrders = useCallback(async (overrideDate) => {
     if (!restaurantId) { setLoading(false); setRefreshing(false); return; }
+    if (isReloadingRef.current && overrideDate === undefined) {
+      pendingReloadRef.current = true;
+      return;
+    }
+    isReloadingRef.current = true;
     try {
       const targetDate = overrideDate !== undefined ? overrideDate : selectedDateRef.current;
       let query = supabase
@@ -111,24 +120,11 @@ export default function OrdersScreen({ route }) {
 
       setIsOffline(false);
       const rawOrders = data || [];
-      const now = Date.now();
-      const STATUS_RANK = { new: 0, pending: 0, accepted: 1, preparing: 2, ready: 3, served: 4, completed: 5, cancelled: 99 };
+      const nextKnownIds = new Set();
+      rawOrders.forEach(o => { if (o?.id) nextKnownIds.add(o.id); });
+      knownOrderIdsRef.current = nextKnownIds;
 
-      const allOrders = rawOrders.map(o => {
-        const opt = optimisticOrderUpdates.current.get(o.id);
-        if (opt) {
-          if (now - opt.timestamp > 15000) {
-            optimisticOrderUpdates.current.delete(o.id);
-          } else {
-            if ((STATUS_RANK[o.status] || 0) >= (STATUS_RANK[opt.status] || 0)) {
-              optimisticOrderUpdates.current.delete(o.id);
-            } else {
-              return { ...o, status: opt.status };
-            }
-          }
-        }
-        return o;
-      });
+      const allOrders = mergeOptimisticOrders(rawOrders, optimisticOrderUpdates.current, 15000);
 
       mobileCache.set(`orders_${restaurantId}`, allOrders);
       setOrders(allOrders);
@@ -155,10 +151,22 @@ export default function OrdersScreen({ route }) {
       console.log('Orders load catch error:', e?.message);
       setIsOffline(true);
     } finally {
+      isReloadingRef.current = false;
       setLoading(false);
       setRefreshing(false);
+      if (pendingReloadRef.current) {
+        pendingReloadRef.current = false;
+        setTimeout(() => loadOrders(), 120);
+      }
     }
   }, [restaurantId, role]);
+
+  const scheduleLoadOrders = useCallback(() => {
+    if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
+    reloadTimerRef.current = setTimeout(() => {
+      loadOrders();
+    }, 250);
+  }, [loadOrders]);
 
   // ─── 4. useEffect Declarations ────────────────────────────────────────
   useEffect(() => {
@@ -295,8 +303,13 @@ export default function OrdersScreen({ route }) {
     if (!restaurantId) return;
     const channel = supabase
       .channel(`orders-screen-realtime-${restaurantId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: `restaurant_id=eq.${restaurantId}` }, loadOrders)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'order_batches', filter: `restaurant_id=eq.${restaurantId}` }, loadOrders)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: `restaurant_id=eq.${restaurantId}` }, scheduleLoadOrders)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'order_batches' }, (payload) => {
+        const b = payload?.new || payload?.old;
+        if (payload?.eventType === 'INSERT' || (b?.order_id && knownOrderIdsRef.current.has(b.order_id))) {
+          scheduleLoadOrders();
+        }
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'customer_requests', filter: `restaurant_id=eq.${restaurantId}` }, loadCalls)
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
@@ -312,12 +325,13 @@ export default function OrdersScreen({ route }) {
     }, 30000);
 
     return () => {
+      if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
       stopAllAlarms();
       Vibration.cancel();
       clearInterval(timer);
       supabase.removeChannel(channel);
     };
-  }, [restaurantId, loadOrders, loadCalls]);
+  }, [restaurantId, loadOrders, scheduleLoadOrders, loadCalls]);
 
   const promptCollectPayment = (order) => {
     setPaymentTargetOrder(order);
@@ -331,13 +345,17 @@ export default function OrdersScreen({ route }) {
       return;
     }
 
+    const targetId = paymentTargetOrder.id;
+    const settledAmount = getAuthoritativeOrderTotal(paymentTargetOrder);
+    const chosenMethodLabel = selectedPaymentMethod;
+
     setPaymentProcessing(true);
     try {
       const now = new Date().toISOString();
       const staffName = profile?.full_name || profile?.name || (role === 'owner' ? 'Harsh Mehta' : 'Staff');
       const staffRole = profile?.role ? (profile.role.charAt(0).toUpperCase() + profile.role.slice(1)) : 'Owner';
       const collectorStr = `${staffName} (${staffRole})`;
-      const method = selectedPaymentMethod.toLowerCase();
+      const method = chosenMethodLabel.toLowerCase();
       const orderUpdates = {
         status: 'completed',
         payment_status: 'paid',
@@ -349,45 +367,60 @@ export default function OrdersScreen({ route }) {
         updated_at: now,
       };
 
-      const { error } = await supabase
-        .from('orders')
-        .update(orderUpdates)
-        .eq('id', paymentTargetOrder.id);
+      // Instant optimistic lock prevents mid-sync flicker across batch/order realtime events
+      optimisticOrderUpdates.current.set(targetId, {
+        status: 'completed',
+        payment_status: 'paid',
+        payment_method: method,
+        timestamp: Date.now(),
+      });
+      setOrders(prev => prev.map(o => o.id === targetId ? {
+        ...o,
+        ...orderUpdates,
+        order_batches: (o.order_batches || []).map(b => b.status === 'cancelled' ? b : { ...b, status: 'completed' }),
+        batches: (o.batches || []).map(b => b.status === 'cancelled' ? b : { ...b, status: 'completed' }),
+      } : o));
 
-      if (error) throw error;
+      let apiSettled = false;
+      try {
+        const res = await fetchWithAuth('/api/staff/update-order-status', {
+          method: 'POST',
+          body: JSON.stringify({
+            orderId: targetId,
+            newStatus: 'completed',
+            paymentStatus: 'paid',
+            paymentMethod: method,
+            staffName: collectorStr
+          })
+        });
+        const apiJson = await res.json().catch(() => null);
+        if (res.ok && apiJson?.order) apiSettled = true;
+      } catch (_) {}
 
-      // Update batches with served_at/completed_at
-      await supabase
-        .from('order_batches')
-        .update({ status: 'completed', served_at: now, updated_at: now })
-        .eq('order_id', paymentTargetOrder.id)
-        .neq('status', 'cancelled');
+      if (!apiSettled) {
+        const { error } = await supabase
+          .from('orders')
+          .update(orderUpdates)
+          .eq('id', targetId);
+        if (error) throw error;
 
-      // P1-07: Table status lifecycle sync — release table upon settlement
-      if (paymentTargetOrder.table_id) {
-        try {
-          fetchWithAuth('/api/staff/update-order-status', {
-            method: 'POST',
-            body: JSON.stringify({
-              orderId: paymentTargetOrder.id,
-              newStatus: 'completed',
-              staffName: collectorStr
-            })
-          }).catch(() => {});
-        } catch (_) {}
+        await supabase
+          .from('order_batches')
+          .update({ status: 'completed', served_at: now, updated_at: now })
+          .eq('order_id', targetId)
+          .neq('status', 'cancelled');
       }
 
       setShowPaymentModal(false);
-      const targetId = paymentTargetOrder.id;
       setPaymentTargetOrder(null);
       setSelectedPaymentMethod(null);
 
       Alert.alert(
         'Payment Settled',
-        `₹${getAuthoritativeOrderTotal(paymentTargetOrder)} collected via ${selectedPaymentMethod} by ${collectorStr}.`
+        `₹${settledAmount} collected via ${chosenMethodLabel} by ${collectorStr}.`
       );
 
-      await loadOrders();
+      scheduleLoadOrders();
       if (selectedOrder?.id === targetId) {
         setSelectedOrder(prev => prev ? { ...prev, ...orderUpdates } : null);
       }
@@ -406,11 +439,20 @@ export default function OrdersScreen({ route }) {
       timestamp: Date.now()
     });
 
-    const prevOrder = selectedOrder;
     if (selectedOrder?.id === orderId) {
-      setSelectedOrder(prev => prev ? { ...prev, status: newStatus } : null);
+      setSelectedOrder(prev => prev ? {
+        ...prev,
+        status: newStatus,
+        order_batches: (prev.order_batches || []).map(b => b.status === 'cancelled' ? b : { ...b, status: newStatus }),
+        batches: (prev.batches || []).map(b => b.status === 'cancelled' ? b : { ...b, status: newStatus }),
+      } : null);
     }
-    setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: newStatus } : o));
+    setOrders(prev => prev.map(o => o.id === orderId ? {
+      ...o,
+      status: newStatus,
+      order_batches: (o.order_batches || []).map(b => b.status === 'cancelled' ? b : { ...b, status: newStatus }),
+      batches: (o.batches || []).map(b => b.status === 'cancelled' ? b : { ...b, status: newStatus }),
+    } : o));
 
     // 2. Fire-and-forget background worker to sync authoritative backend & database
     (async () => {
@@ -802,7 +844,20 @@ export default function OrdersScreen({ route }) {
 
         <View style={styles.cardFooter}>
           <Text style={styles.timeAgoText}>{timeAgo(item.created_at)}</Text>
-          <Text style={styles.priceText}>{formatCurrency(getAuthoritativeOrderTotal(item))}</Text>
+          <View style={{ alignItems: 'flex-end' }}>
+            {(() => {
+              const disc = getOrderDiscountDetails(item);
+              if (disc.discountAmount > 0) {
+                return (
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: '#059669' }}>
+                    {disc.offerCode ? `${disc.offerCode} ` : ''}-{formatCurrency(disc.discountAmount)}
+                  </Text>
+                );
+              }
+              return null;
+            })()}
+            <Text style={styles.priceText}>{formatCurrency(getAuthoritativeOrderTotal(item))}</Text>
+          </View>
         </View>
       </TouchableOpacity>
     );
@@ -1128,6 +1183,38 @@ export default function OrdersScreen({ route }) {
                   ))}
                 </View>
               </ScrollView>
+
+              {(() => {
+                const disc = getOrderDiscountDetails(selectedOrder);
+                const subAmt = Number(selectedOrder.subtotal || 0);
+                const taxAmt = Number(selectedOrder.gst ?? selectedOrder.tax_total ?? 0);
+                const scAmt = Number(selectedOrder.service_charge || 0);
+                if (disc.discountAmount > 0) {
+                  return (
+                    <View style={{ backgroundColor: '#f8fafc', borderRadius: 10, padding: 10, marginBottom: 8, borderWidth: 1, borderColor: '#e2e8f0' }}>
+                      {subAmt > 0 && (
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
+                          <Text style={{ fontSize: 12, color: '#64748b', fontWeight: '600' }}>Subtotal</Text>
+                          <Text style={{ fontSize: 12, color: '#0f172a', fontWeight: '700' }}>{formatCurrency(subAmt)}</Text>
+                        </View>
+                      )}
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: taxAmt + scAmt > 0 ? 4 : 0 }}>
+                        <Text style={{ fontSize: 12, color: '#059669', fontWeight: '800' }}>
+                          Promo Discount{disc.offerCode ? ` (${disc.offerCode})` : ''}
+                        </Text>
+                        <Text style={{ fontSize: 12, color: '#059669', fontWeight: '800' }}>-{formatCurrency(disc.discountAmount)}</Text>
+                      </View>
+                      {taxAmt + scAmt > 0 && (
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                          <Text style={{ fontSize: 12, color: '#64748b', fontWeight: '600' }}>Taxes & Charges</Text>
+                          <Text style={{ fontSize: 12, color: '#0f172a', fontWeight: '700' }}>{formatCurrency(taxAmt + scAmt)}</Text>
+                        </View>
+                      )}
+                    </View>
+                  );
+                }
+                return null;
+              })()}
 
               <View style={styles.modalTotalRow}>
                 <Text style={styles.totalLabel}>Total Amount</Text>

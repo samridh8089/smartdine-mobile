@@ -1,4 +1,4 @@
-import { getFormattedOrderId } from '../lib/orderUtils';
+import { getFormattedOrderId, mergeOptimisticOrders } from '../lib/orderUtils';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
@@ -72,6 +72,15 @@ export default function WaiterOrdersScreen({ route }) {
 
   const knownReadyIds = useRef(new Set());
   const isInitialLoadDone = useRef(false);
+  const assignedTableIdsRef = useRef(assignedTableIds);
+  const optimisticOrderUpdates = useRef(new Map());
+  const isReloadingRef = useRef(false);
+  const pendingReloadRef = useRef(false);
+  const reloadTimerRef = useRef(null);
+
+  useEffect(() => {
+    assignedTableIdsRef.current = assignedTableIds;
+  }, [assignedTableIds]);
 
   const savePendingQueue = useCallback(async (queue) => {
     setPendingQueue(queue);
@@ -110,6 +119,11 @@ export default function WaiterOrdersScreen({ route }) {
 
   const loadOrders = useCallback(async () => {
     if (!restaurantId) { setLoading(false); setRefreshing(false); return; }
+    if (isReloadingRef.current) {
+      pendingReloadRef.current = true;
+      return;
+    }
+    isReloadingRef.current = true;
     try {
       const { data, error } = await supabase
         .from('orders')
@@ -125,11 +139,12 @@ export default function WaiterOrdersScreen({ route }) {
       }
 
       setIsOffline(false);
-      let allOrders = data || [];
+      let allOrders = mergeOptimisticOrders(data || [], optimisticOrderUpdates.current, 15000);
 
-      // Filter by table assignments if assigned
-      if (profile?.role === 'waiter' && assignedTableIds.length > 0) {
-        allOrders = allOrders.filter(o => !o.table_id || assignedTableIds.includes(o.table_id));
+      // Filter by table assignments via ref so realtime channel stays connected
+      const currentAssignedIds = assignedTableIdsRef.current || [];
+      if (profile?.role === 'waiter' && currentAssignedIds.length > 0) {
+        allOrders = allOrders.filter(o => !o.table_id || currentAssignedIds.includes(o.table_id));
       }
 
       mobileCache.set(`waiter_orders_${restaurantId}`, allOrders);
@@ -160,10 +175,22 @@ export default function WaiterOrdersScreen({ route }) {
       console.log('WaiterOrders load error:', e?.message);
       setIsOffline(true);
     } finally {
+      isReloadingRef.current = false;
       setLoading(false);
       setRefreshing(false);
+      if (pendingReloadRef.current) {
+        pendingReloadRef.current = false;
+        setTimeout(() => loadOrders(), 120);
+      }
     }
-  }, [restaurantId, assignedTableIds, profile?.role]);
+  }, [restaurantId, profile?.role]);
+
+  const scheduleLoadOrders = useCallback(() => {
+    if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
+    reloadTimerRef.current = setTimeout(() => {
+      loadOrders();
+    }, 250);
+  }, [loadOrders]);
 
   // Flush pending queue when online
   const flushPendingQueue = useCallback(async () => {
@@ -209,7 +236,7 @@ export default function WaiterOrdersScreen({ route }) {
 
     if (!restaurantId) return;
     const sub = supabase.channel(`waiter-orders-realtime-${restaurantId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: `restaurant_id=eq.${restaurantId}` }, loadOrders)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: `restaurant_id=eq.${restaurantId}` }, scheduleLoadOrders)
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
           setIsOffline(false);
@@ -220,18 +247,20 @@ export default function WaiterOrdersScreen({ route }) {
 
     const timer = setInterval(loadOrders, 30000);
     return () => {
+      if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
       stopAllAlarms();
       Vibration.cancel();
       clearInterval(timer);
       supabase.removeChannel(sub);
     };
-  }, [restaurantId, loadOrders]);
+  }, [restaurantId, loadOrders, scheduleLoadOrders]);
 
   async function markServed(orderId) {
     stopAlarm('food_ready');
     Vibration.cancel();
 
-    // Optimistic UI update
+    // Optimistic UI update with 15s lock against stale realtime snapshots
+    optimisticOrderUpdates.current.set(orderId, { status: 'served', timestamp: Date.now() });
     setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: 'served' } : o));
     setActionLoading(p => ({ ...p, [orderId]: true }));
     try {
