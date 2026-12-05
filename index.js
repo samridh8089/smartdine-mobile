@@ -2,7 +2,6 @@ import { registerRootComponent } from 'expo';
 import React from 'react';
 import { View, Text, ScrollView, StyleSheet } from 'react-native';
 import App from './App';
-import AppRider from './App.rider';
 
 // Global Uncaught Exception Handler
 if (global.ErrorUtils) {
@@ -53,10 +52,9 @@ class RootErrorBoundary extends React.Component {
 }
 
 function Root() {
-  const isRiderVariant = process.env.APP_VARIANT === 'rider' || process.env.EXPO_PUBLIC_APP_VARIANT === 'rider';
   return (
     <RootErrorBoundary>
-      {isRiderVariant ? <AppRider /> : <App />}
+      <App />
     </RootErrorBoundary>
   );
 }

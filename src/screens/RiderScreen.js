@@ -646,12 +646,7 @@ export default function RiderScreen({ navigation, route }) {
 
   const handleSignOut = useCallback(async () => {
     const navigateToAuth = () => {
-      const routeNames = navigation.getState?.()?.routeNames || [];
-      if (routeNames.includes('RiderLogin')) {
-        navigation.replace('RiderLogin');
-      } else {
-        navigation.replace('Login', { skipSplash: true });
-      }
+      navigation.replace('Login', { skipSplash: true });
     };
 
     try {
