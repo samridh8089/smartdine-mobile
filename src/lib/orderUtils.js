@@ -774,6 +774,23 @@ export const MOBILE_STATUS_RANK = {
   cancelled: 6,
 };
 
+export function isMonotonicOrderAdvance(incomingStatus, currentStatus) {
+  if (!incomingStatus) return false;
+  if (incomingStatus === 'cancelled') return currentStatus !== 'cancelled';
+  const curRank = MOBILE_STATUS_RANK[currentStatus] ?? -1;
+  const incRank = MOBILE_STATUS_RANK[incomingStatus] ?? -1;
+  return incRank >= 0 && (curRank < 0 || incRank >= curRank);
+}
+
+/**
+ * HTTP 4xx (especially 409 conflict / terminal state / 403 / 400) are authoritative
+ * server rejections and MUST NOT fall back to direct client Supabase writes,
+ * which would overwrite a newer status set on Web/another device backwards.
+ */
+export function shouldSkipDirectStatusFallback(httpStatus) {
+  return typeof httpStatus === 'number' && httpStatus >= 400 && httpStatus < 500;
+}
+
 /**
  * Merges incoming DB orders against an active optimistic map so stale snapshots
  * never cause flicker back to older statuses during cross-device transitions.
@@ -835,7 +852,7 @@ export function getOrderDiscountDetails(order) {
   let offerCode = order.offer_code ? String(order.offer_code).trim() : '';
 
   const textBlob = `${order.special_instructions || ''} | ${order.notes || ''} | ${order.takeaway_notes || ''}`;
-  const promoMatch = textBlob.match(/PROMO\s+OFFER:\s*([A-Z0-9_-]+)(?:\s*\(\s*-?[₹$€£]?\s*(\d+(?:\.\d+)?)\s*\))?/i);
+  const promoMatch = textBlob.match(/PROMO\s+OFFER:\s*([A-Z0-9_-]+)(?:\s*(?:\(\s*-?\s*[₹$€£]?|-\s*[₹$€£]?)\s*(\d+(?:\.\d+)?)\s*\)?)?/i);
   if (promoMatch) {
     if (!offerCode && promoMatch[1]) offerCode = promoMatch[1].trim();
     if (discountAmount <= 0 && promoMatch[2]) {

@@ -1,4 +1,4 @@
-import { getFormattedOrderId, getAuthoritativeOrderTotal, mergeOptimisticOrders, getOrderDiscountDetails } from '../lib/orderUtils';
+import { getFormattedOrderId, getAuthoritativeOrderTotal, mergeOptimisticOrders, getOrderDiscountDetails, MOBILE_STATUS_RANK, shouldSkipDirectStatusFallback } from '../lib/orderUtils';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
@@ -66,6 +66,7 @@ export default function OrdersScreen({ route }) {
   const pendingReloadRef = useRef(false);
   const reloadTimerRef = useRef(null);
   const knownOrderIdsRef = useRef(new Set());
+  const inFlightOrderActionsRef = useRef(new Set());
 
   // ─── 3. useCallback Declarations ──────────────────────────────────────
   const savePendingQueue = useCallback(async (queue) => {
@@ -128,6 +129,11 @@ export default function OrdersScreen({ route }) {
 
       mobileCache.set(`orders_${restaurantId}`, allOrders);
       setOrders(allOrders);
+      setSelectedOrder(prev => {
+        if (!prev) return null;
+        const freshSelected = allOrders.find(o => o.id === prev.id);
+        return freshSelected || prev;
+      });
 
       // Check for ready orders -> sound alert
       const readyOrders = allOrders.filter(o => o.status === 'ready');
@@ -382,6 +388,7 @@ export default function OrdersScreen({ route }) {
       } : o));
 
       let apiSettled = false;
+      let skipDirectFallback = false;
       try {
         const res = await fetchWithAuth('/api/staff/update-order-status', {
           method: 'POST',
@@ -394,10 +401,16 @@ export default function OrdersScreen({ route }) {
           })
         });
         const apiJson = await res.json().catch(() => null);
-        if (res.ok && apiJson?.order) apiSettled = true;
+        if (res.ok && (apiJson?.order || apiJson?.success)) {
+          apiSettled = true;
+          optimisticOrderUpdates.current.delete(targetId);
+        } else if (shouldSkipDirectStatusFallback(res.status)) {
+          skipDirectFallback = true;
+          optimisticOrderUpdates.current.delete(targetId);
+        }
       } catch (_) {}
 
-      if (!apiSettled) {
+      if (!apiSettled && !skipDirectFallback) {
         const { error } = await supabase
           .from('orders')
           .update(orderUpdates)
@@ -433,6 +446,17 @@ export default function OrdersScreen({ route }) {
   };
 
   const updateOrderStatus = async (orderId, newStatus) => {
+    if (!orderId || inFlightOrderActionsRef.current.has(orderId)) return;
+    const currentOrder = orders.find(o => o.id === orderId) || (selectedOrder?.id === orderId ? selectedOrder : null);
+    if (currentOrder && newStatus !== 'cancelled') {
+      const curRank = MOBILE_STATUS_RANK[currentOrder.status] ?? -1;
+      const nextRank = MOBILE_STATUS_RANK[newStatus] ?? -1;
+      if (curRank >= 0 && nextRank >= 0 && nextRank <= curRank) {
+        return;
+      }
+    }
+
+    inFlightOrderActionsRef.current.add(orderId);
     // 1. Instant Optimistic UI Update (0ms perceived latency for staff / owner)
     optimisticOrderUpdates.current.set(orderId, {
       status: newStatus,
@@ -454,32 +478,44 @@ export default function OrdersScreen({ route }) {
       batches: (o.batches || []).map(b => b.status === 'cancelled' ? b : { ...b, status: newStatus }),
     } : o));
 
-    // 2. Fire-and-forget background worker to sync authoritative backend & database
+    // 2. Background worker to sync authoritative backend & database
     (async () => {
       try {
         const now = new Date().toISOString();
         const staffName = profile?.full_name || profile?.name || 'Staff';
 
         let apiSuccess = false;
+        let skipDirectFallback = false;
         try {
-          const apiRes = await fetchWithAuth('/api/staff/update-order-status', {
+          const res = await fetchWithAuth('/api/staff/update-order-status', {
             method: 'POST',
             body: JSON.stringify({
               orderId,
               newStatus,
               staffName
             })
-          }).then(r => r.json());
+          });
+          const apiRes = await res.json().catch(() => null);
 
-          if (apiRes && (apiRes.success || apiRes.order || apiRes.batch)) {
+          if (res.ok && apiRes && (apiRes.success || apiRes.order || apiRes.batch)) {
             apiSuccess = true;
+            optimisticOrderUpdates.current.delete(orderId);
+            if (apiRes.order) {
+              setOrders(prev => prev.map(o => o.id === orderId ? { ...o, ...apiRes.order } : o));
+              setSelectedOrder(prev => prev?.id === orderId ? { ...prev, ...apiRes.order } : prev);
+            }
+          } else if (shouldSkipDirectStatusFallback(res.status)) {
+            skipDirectFallback = true;
+            optimisticOrderUpdates.current.delete(orderId);
+            console.log('[OrdersScreen] Authoritative 4xx status response; resyncing:', res.status, apiRes?.code || apiRes?.error);
+            scheduleLoadOrders();
           }
         } catch (apiErr) {
           console.log('[OrdersScreen] Backend API update failed, falling back:', apiErr?.message);
         }
 
-        // 3. Direct client update fallback if offline or backend route unreachable
-        if (!apiSuccess) {
+        // 3. Direct client update fallback ONLY if offline / network / 5xx (never on 4xx/409 conflict)
+        if (!apiSuccess && !skipDirectFallback) {
           const updates = { status: newStatus, updated_at: now };
           if (newStatus === 'completed') updates.payment_status = 'paid';
 
@@ -526,6 +562,8 @@ export default function OrdersScreen({ route }) {
           timestamp: Date.now(),
         };
         savePendingQueue([...pendingQueue, actionItem]);
+      } finally {
+        inFlightOrderActionsRef.current.delete(orderId);
       }
     })();
   };

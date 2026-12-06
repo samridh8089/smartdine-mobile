@@ -1,4 +1,4 @@
-import { getFormattedOrderId } from '../lib/orderUtils';
+import { getFormattedOrderId, MOBILE_STATUS_RANK, shouldSkipDirectStatusFallback } from '../lib/orderUtils';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
@@ -63,6 +63,7 @@ export default function KitchenScreen({ route }) {
   const pendingReloadRef = useRef(false);
   const reloadTimerRef = useRef(null);
   const activeBatchOrderIdsRef = useRef(new Set());
+  const inFlightBatchIdsRef = useRef(new Set());
 
   // ─── 3. useCallback Declarations ──────────────────────────────────────
   useEffect(() => {
@@ -335,6 +336,16 @@ export default function KitchenScreen({ route }) {
 
   const updateBatchStatus = async (batch, newStatus) => {
     const targetId = batch.id;
+    if (!targetId || inFlightBatchIdsRef.current.has(targetId)) return;
+    if (newStatus !== 'cancelled') {
+      const curRank = MOBILE_STATUS_RANK[batch.status] ?? -1;
+      const nextRank = MOBILE_STATUS_RANK[newStatus] ?? -1;
+      if (curRank >= 0 && nextRank >= 0 && nextRank <= curRank) {
+        return;
+      }
+    }
+
+    inFlightBatchIdsRef.current.add(targetId);
     stopAlarm('new_order');
     Vibration.cancel();
 
@@ -385,56 +396,68 @@ export default function KitchenScreen({ route }) {
       if (newStatus === 'served') { updates.served_by = staffName; updates.served_at = nowIso; }
 
       let apiSuccess = false;
+      let skipDirectFallback = false;
       try {
-        const apiRes = await fetchWithAuth('/api/staff/update-order-status', {
-          method: 'POST',
-          body: JSON.stringify({
-            batchId: targetId,
-            orderId: batch.order_id,
-            newStatus,
-            staffName
-          })
-        }).then(r => r.json());
-
-        if (apiRes && (apiRes.success || apiRes.order || apiRes.batch)) {
-          apiSuccess = true;
-        }
-      } catch (apiErr) {
-        console.log('[KitchenScreen] Backend API update failed, falling back:', apiErr?.message);
-      }
-
-      // 4. Fallback to direct client updates if offline or API unreachable
-      if (!apiSuccess) {
         try {
-          let { error: batchErr } = await supabase.from('order_batches').update(updates).eq('id', targetId);
-          if (batchErr) throw batchErr;
-          if (batch.order_id) {
-            await supabase.from('orders').update({ status: newStatus }).eq('id', batch.order_id);
+          const res = await fetchWithAuth('/api/staff/update-order-status', {
+            method: 'POST',
+            body: JSON.stringify({
+              batchId: targetId,
+              orderId: batch.order_id,
+              newStatus,
+              staffName
+            })
+          });
+          const apiRes = await res.json().catch(() => null);
+
+          if (res.ok && apiRes && (apiRes.success || apiRes.order || apiRes.batch)) {
+            apiSuccess = true;
+            optimisticBatches.current.delete(targetId);
+          } else if (shouldSkipDirectStatusFallback(res.status)) {
+            skipDirectFallback = true;
+            optimisticBatches.current.delete(targetId);
+            console.log('[KitchenScreen] Authoritative 4xx status response; resyncing:', res.status, apiRes?.code || apiRes?.error);
+            scheduleLoadOrders();
           }
-          if (['served', 'completed', 'ready'].includes(newStatus)) {
-            try {
-              await supabase
-                .from('inventory_reservations')
-                .update({ status: 'CONSUMED', updated_at: nowIso })
-                .or(`batch_id.eq.${targetId},order_id.eq.${batch.order_id}`)
-                .eq('status', 'ACTIVE');
-            } catch (resErr) {
-              console.log('[KitchenScreen] Reservation update notice:', resErr?.message);
-            }
-          }
-        } catch (dbErr) {
-          console.log('[KitchenScreen] Direct update error (queueing offline):', dbErr?.message);
-          setIsOffline(true);
-          const actionItem = {
-            type: 'status_update',
-            targetId,
-            orderId: batch.order_id,
-            newStatus,
-            staffName,
-            timestamp: Date.now(),
-          };
-          savePendingQueue([...pendingQueue, actionItem]);
+        } catch (apiErr) {
+          console.log('[KitchenScreen] Backend API update failed, falling back:', apiErr?.message);
         }
+
+        // 4. Fallback to direct client updates ONLY if offline / network / 5xx (never on 4xx/409 conflict)
+        if (!apiSuccess && !skipDirectFallback) {
+          try {
+            let { error: batchErr } = await supabase.from('order_batches').update(updates).eq('id', targetId);
+            if (batchErr) throw batchErr;
+            if (batch.order_id) {
+              await supabase.from('orders').update({ status: newStatus }).eq('id', batch.order_id);
+            }
+            if (['served', 'completed', 'ready'].includes(newStatus)) {
+              try {
+                await supabase
+                  .from('inventory_reservations')
+                  .update({ status: 'CONSUMED', updated_at: nowIso })
+                  .or(`batch_id.eq.${targetId},order_id.eq.${batch.order_id}`)
+                  .eq('status', 'ACTIVE');
+              } catch (resErr) {
+                console.log('[KitchenScreen] Reservation update notice:', resErr?.message);
+              }
+            }
+          } catch (dbErr) {
+            console.log('[KitchenScreen] Direct update error (queueing offline):', dbErr?.message);
+            setIsOffline(true);
+            const actionItem = {
+              type: 'status_update',
+              targetId,
+              orderId: batch.order_id,
+              newStatus,
+              staffName,
+              timestamp: Date.now(),
+            };
+            savePendingQueue([...pendingQueue, actionItem]);
+          }
+        }
+      } finally {
+        inFlightBatchIdsRef.current.delete(targetId);
       }
     })();
   };

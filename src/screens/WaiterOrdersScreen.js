@@ -1,4 +1,4 @@
-import { getFormattedOrderId, mergeOptimisticOrders } from '../lib/orderUtils';
+import { getFormattedOrderId, mergeOptimisticOrders, shouldSkipDirectStatusFallback } from '../lib/orderUtils';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
@@ -268,24 +268,30 @@ export default function WaiterOrdersScreen({ route }) {
       const staffName = profile?.full_name || 'Waiter';
 
       let apiSuccess = false;
+      let skipDirectFallback = false;
       try {
-        const apiRes = await fetchWithAuth('/api/staff/update-order-status', {
+        const res = await fetchWithAuth('/api/staff/update-order-status', {
           method: 'POST',
           body: JSON.stringify({
             orderId,
             newStatus: 'served',
             staffName
           })
-        }).then(r => r.json());
+        });
+        const apiRes = await res.json().catch(() => null);
 
-        if (apiRes && apiRes.success) {
+        if (res.ok && apiRes && (apiRes.success || apiRes.order || apiRes.batch)) {
           apiSuccess = true;
+          optimisticOrderUpdates.current.delete(orderId);
+        } else if (shouldSkipDirectStatusFallback(res.status)) {
+          skipDirectFallback = true;
+          optimisticOrderUpdates.current.delete(orderId);
         }
       } catch (apiErr) {
         console.log('[WaiterOrders] Backend API update failed, falling back:', apiErr?.message);
       }
 
-      if (!apiSuccess) {
+      if (!apiSuccess && !skipDirectFallback) {
         const { error } = await supabase
           .from('orders')
           .update({ status: 'served', updated_at: now })

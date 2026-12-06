@@ -1,4 +1,4 @@
-import { getFormattedOrderId, getAuthoritativeOrderTotal, mergeOptimisticOrders, getOrderDiscountDetails } from '../lib/orderUtils';
+import { getFormattedOrderId, getAuthoritativeOrderTotal, mergeOptimisticOrders, getOrderDiscountDetails, shouldSkipDirectStatusFallback } from '../lib/orderUtils';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
@@ -153,15 +153,22 @@ export default function CashierScreen({ route }) {
     setActionLoading(p => ({ ...p, [orderId]: true }));
     try {
       let settledViaApi = false;
+      let skipDirectFallback = false;
       try {
         const res = await fetchWithAuth('/api/staff/update-order-status', {
           method: 'POST',
           body: JSON.stringify({ orderId, newStatus: 'completed', paymentStatus: 'paid', staffName: 'Cashier' })
         });
-        if (res.ok) settledViaApi = true;
+        if (res.ok) {
+          settledViaApi = true;
+          optimisticOrdersRef.current.delete(orderId);
+        } else if (shouldSkipDirectStatusFallback(res.status)) {
+          skipDirectFallback = true;
+          optimisticOrdersRef.current.delete(orderId);
+        }
       } catch (_) {}
 
-      if (!settledViaApi) {
+      if (!settledViaApi && !skipDirectFallback) {
         const { error } = await supabase
           .from('orders')
           .update({ status: 'completed', payment_status: 'paid' })
@@ -203,6 +210,7 @@ export default function CashierScreen({ route }) {
     try {
       const now = new Date().toISOString();
       let apiDone = false;
+      let skipDirectFallback = false;
       try {
         const res = await fetchWithAuth('/api/staff/update-order-status', {
           method: 'POST',
@@ -214,10 +222,16 @@ export default function CashierScreen({ route }) {
             staffName: 'Cashier'
           })
         });
-        if (res.ok) apiDone = true;
+        if (res.ok) {
+          apiDone = true;
+          optimisticOrdersRef.current.delete(orderId);
+        } else if (shouldSkipDirectStatusFallback(res.status)) {
+          skipDirectFallback = true;
+          optimisticOrdersRef.current.delete(orderId);
+        }
       } catch (_) {}
 
-      if (!apiDone) {
+      if (!apiDone && !skipDirectFallback) {
         const { error } = await supabase
           .from('orders')
           .update({
