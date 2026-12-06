@@ -77,6 +77,9 @@ export default function WaiterOrdersScreen({ route }) {
   const isReloadingRef = useRef(false);
   const pendingReloadRef = useRef(false);
   const reloadTimerRef = useRef(null);
+  const loadSeqRef = useRef(0);
+  const ordersRef = useRef(orders);
+  ordersRef.current = orders;
 
   useEffect(() => {
     assignedTableIdsRef.current = assignedTableIds;
@@ -124,6 +127,7 @@ export default function WaiterOrdersScreen({ route }) {
       return;
     }
     isReloadingRef.current = true;
+    const reqSeq = ++loadSeqRef.current;
     try {
       const { data, error } = await supabase
         .from('orders')
@@ -132,6 +136,10 @@ export default function WaiterOrdersScreen({ route }) {
         .in('status', ['ready', 'served'])
         .order('created_at', { ascending: false });
 
+      if (reqSeq !== loadSeqRef.current) {
+        return;
+      }
+
       if (error) {
         console.log('WaiterOrders fetch error:', error.message);
         setIsOffline(true);
@@ -139,16 +147,14 @@ export default function WaiterOrdersScreen({ route }) {
       }
 
       setIsOffline(false);
-      let allOrders = mergeOptimisticOrders(data || [], optimisticOrderUpdates.current, 15000);
-
-      // Filter by table assignments via ref so realtime channel stays connected
+      let allOrders = mergeOptimisticOrders(data || [], optimisticOrderUpdates.current, 15000, ordersRef.current);
       const currentAssignedIds = assignedTableIdsRef.current || [];
       if (profile?.role === 'waiter' && currentAssignedIds.length > 0) {
         allOrders = allOrders.filter(o => !o.table_id || currentAssignedIds.includes(o.table_id));
       }
-
-      mobileCache.set(`waiter_orders_${restaurantId}`, allOrders);
+      ordersRef.current = allOrders;
       setOrders(allOrders);
+      mobileCache.set(`waiter_orders_${restaurantId}`, allOrders);
 
       // Bell for new ready orders scoped to this waiter's tables
       const readyList = allOrders.filter(o => o.status === 'ready');

@@ -795,48 +795,71 @@ export function shouldSkipDirectStatusFallback(httpStatus) {
  * Merges incoming DB orders against an active optimistic map so stale snapshots
  * never cause flicker back to older statuses during cross-device transitions.
  */
-export function mergeOptimisticOrders(rawOrders = [], optimisticMap, ttlMs = 15000) {
+export function mergeOptimisticOrders(rawOrders = [], optimisticMap, ttlMs = 15000, prevOrders = []) {
   const list = Array.isArray(rawOrders) ? rawOrders : [];
-  if (!optimisticMap) return list;
+  const prevMap = Array.isArray(prevOrders) && prevOrders.length > 0
+    ? new Map(prevOrders.map(p => [p?.id, p]))
+    : null;
+  if (!optimisticMap && !prevMap) return list;
   const now = Date.now();
 
   return list.map(o => {
-    const opt = optimisticMap.get(o.id);
-    if (!opt) return o;
-    if (now - (opt.timestamp || 0) > ttlMs) {
-      optimisticMap.delete(o.id);
-      return o;
+    const prevOrder = prevMap ? prevMap.get(o.id) : null;
+    const opt = optimisticMap ? optimisticMap.get(o.id) : null;
+
+    let baseOrder = o;
+    if (prevOrder && o.status !== 'cancelled') {
+      const dbRank = MOBILE_STATUS_RANK[o.status] ?? -1;
+      const prevRank = MOBILE_STATUS_RANK[prevOrder.status] ?? -1;
+      if (prevRank > dbRank && dbRank >= 0) {
+        const rawB = Array.isArray(o.order_batches) ? o.order_batches : (Array.isArray(o.batches) ? o.batches : null);
+        const monoBatches = rawB
+          ? rawB.map(b => (b.status === 'cancelled' || (MOBILE_STATUS_RANK[b.status] ?? -1) >= prevRank ? b : { ...b, status: prevOrder.status }))
+          : rawB;
+        baseOrder = {
+          ...o,
+          status: prevOrder.status,
+          ...(Array.isArray(o.order_batches) ? { order_batches: monoBatches } : {}),
+          ...(Array.isArray(o.batches) ? { batches: monoBatches } : {}),
+        };
+      }
     }
 
-    const dbRank = MOBILE_STATUS_RANK[o.status] ?? -1;
+    if (!opt) return baseOrder;
+    if (now - (opt.timestamp || 0) > ttlMs) {
+      optimisticMap.delete(baseOrder.id);
+      return baseOrder;
+    }
+
+    const dbRank = MOBILE_STATUS_RANK[baseOrder.status] ?? -1;
     const optRank = opt.status ? (MOBILE_STATUS_RANK[opt.status] ?? -1) : -1;
     const shouldHoldStatus = Boolean(
       opt.status &&
       optRank > dbRank &&
-      o.status !== 'cancelled'
+      baseOrder.status !== 'cancelled'
     );
 
-    const nextStatus = shouldHoldStatus ? opt.status : o.status;
-    const nextPaymentStatus = opt.payment_status && o.payment_status !== 'paid' ? opt.payment_status : o.payment_status;
-    const nextPaymentMethod = opt.payment_method || o.payment_method;
+    const nextStatus = shouldHoldStatus ? opt.status : baseOrder.status;
+    const nextPaymentStatus = opt.payment_status && baseOrder.payment_status !== 'paid' ? opt.payment_status : baseOrder.payment_status;
+    const nextPaymentMethod = opt.payment_method || baseOrder.payment_method;
 
-    if (!shouldHoldStatus && (!opt.payment_status || o.payment_status === opt.payment_status)) {
-      optimisticMap.delete(o.id);
-      return o;
+    if (!shouldHoldStatus && (!opt.payment_status || baseOrder.payment_status === opt.payment_status)) {
+      optimisticMap.delete(baseOrder.id);
+      return baseOrder;
     }
 
-    const rawBatches = Array.isArray(o.order_batches) ? o.order_batches : (Array.isArray(o.batches) ? o.batches : null);
+    const rawBatches = Array.isArray(baseOrder.order_batches) ? baseOrder.order_batches : (Array.isArray(baseOrder.batches) ? baseOrder.batches : null);
     const patchedBatches = rawBatches && shouldHoldStatus
       ? rawBatches.map(b => (b.status === 'cancelled' || (MOBILE_STATUS_RANK[b.status] ?? -1) >= optRank ? b : { ...b, status: nextStatus }))
       : rawBatches;
 
     return {
-      ...o,
+      ...baseOrder,
       status: nextStatus,
       payment_status: nextPaymentStatus,
       payment_method: nextPaymentMethod,
-      ...(Array.isArray(o.order_batches) ? { order_batches: patchedBatches } : {}),
-      ...(Array.isArray(o.batches) ? { batches: patchedBatches } : {}),
+      ...(Array.isArray(baseOrder.order_batches) ? { order_batches: patchedBatches } : {}),
+      ...(Array.isArray(baseOrder.batches) ? { batches: patchedBatches } : {}),
     };
   });
 }

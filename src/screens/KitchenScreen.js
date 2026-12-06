@@ -64,6 +64,7 @@ export default function KitchenScreen({ route }) {
   const reloadTimerRef = useRef(null);
   const activeBatchOrderIdsRef = useRef(new Set());
   const inFlightBatchIdsRef = useRef(new Set());
+  const loadSeqRef = useRef(0);
 
   // ─── 3. useCallback Declarations ──────────────────────────────────────
   useEffect(() => {
@@ -89,6 +90,7 @@ export default function KitchenScreen({ route }) {
       return;
     }
     isReloadingRef.current = true;
+    const reqSeq = ++loadSeqRef.current;
     try {
       // order_batches does NOT have restaurant_id — filter via orders join & include order_items
       const { data, error } = await supabase
@@ -97,6 +99,10 @@ export default function KitchenScreen({ route }) {
         .eq('orders.restaurant_id', restaurantId)
         .not('status', 'in', '(served,completed,cancelled)')
         .order('created_at', { ascending: true });
+
+      if (reqSeq !== loadSeqRef.current) {
+        return;
+      }
 
       if (error) {
         console.log('KDS fetch error:', error.message);

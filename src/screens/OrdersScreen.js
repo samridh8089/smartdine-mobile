@@ -67,6 +67,9 @@ export default function OrdersScreen({ route }) {
   const reloadTimerRef = useRef(null);
   const knownOrderIdsRef = useRef(new Set());
   const inFlightOrderActionsRef = useRef(new Set());
+  const loadSeqRef = useRef(0);
+  const ordersRef = useRef(orders);
+  ordersRef.current = orders;
 
   // ─── 3. useCallback Declarations ──────────────────────────────────────
   const savePendingQueue = useCallback(async (queue) => {
@@ -97,6 +100,7 @@ export default function OrdersScreen({ route }) {
       return;
     }
     isReloadingRef.current = true;
+    const reqSeq = ++loadSeqRef.current;
     try {
       const targetDate = overrideDate !== undefined ? overrideDate : selectedDateRef.current;
       let query = supabase
@@ -113,6 +117,10 @@ export default function OrdersScreen({ route }) {
         .order('created_at', { ascending: false })
         .limit(200);
 
+      if (reqSeq !== loadSeqRef.current && overrideDate === undefined) {
+        return;
+      }
+
       if (error) {
         console.log('Orders load DB error:', error.message);
         setIsOffline(true);
@@ -125,10 +133,11 @@ export default function OrdersScreen({ route }) {
       rawOrders.forEach(o => { if (o?.id) nextKnownIds.add(o.id); });
       knownOrderIdsRef.current = nextKnownIds;
 
-      const allOrders = mergeOptimisticOrders(rawOrders, optimisticOrderUpdates.current, 15000);
+      const allOrders = mergeOptimisticOrders(rawOrders, optimisticOrderUpdates.current, 15000, ordersRef.current);
+      ordersRef.current = allOrders;
+      setOrders(allOrders);
 
       mobileCache.set(`orders_${restaurantId}`, allOrders);
-      setOrders(allOrders);
       setSelectedOrder(prev => {
         if (!prev) return null;
         const freshSelected = allOrders.find(o => o.id === prev.id);

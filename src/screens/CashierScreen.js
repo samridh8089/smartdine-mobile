@@ -35,6 +35,9 @@ export default function CashierScreen({ route }) {
   const isReloadingRef = useRef(false);
   const pendingReloadRef = useRef(false);
   const reloadTimerRef = useRef(null);
+  const loadSeqRef = useRef(0);
+  const ordersRef = useRef(orders);
+  ordersRef.current = orders;
 
   const loadOrders = useCallback(async () => {
     if (!restaurantId) { setLoading(false); return; }
@@ -43,6 +46,7 @@ export default function CashierScreen({ route }) {
       return;
     }
     isReloadingRef.current = true;
+    const reqSeq = ++loadSeqRef.current;
     try {
       const { data } = await supabase
         .from('orders')
@@ -52,7 +56,10 @@ export default function CashierScreen({ route }) {
         .order('created_at', { ascending: false })
         .limit(100);
 
-      const merged = mergeOptimisticOrders(data || [], optimisticOrdersRef.current, 15000);
+      if (reqSeq !== loadSeqRef.current) return;
+
+      const merged = mergeOptimisticOrders(data || [], optimisticOrdersRef.current, 15000, ordersRef.current);
+      ordersRef.current = merged;
       mobileCache.set(`cashier_${restaurantId}`, merged);
       setOrders(merged);
     } catch (e) {
