@@ -10,7 +10,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../lib/supabase';
 import { COLORS } from '../lib/theme';
 import { CONFIG } from '../shared/config/index';
-import { createRazorpayOrder, calculateRazorpayHmac, completeVerifiedOnboarding } from '../lib/razorpayService';
+import { createRazorpayOrder } from '../lib/razorpayService';
 
 const { width } = Dimensions.get('window');
 
@@ -155,14 +155,7 @@ export default function OwnerSignupScreen({ navigation }) {
   const [selectedPlan, setSelectedPlan] = useState('pro');
 
   // Step 5: Razorpay Payment
-  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [createdOrderId, setCreatedOrderId] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('upi'); // 'upi' | 'cards' | 'netbanking' | 'wallets'
-  const [selectedUpiApp, setSelectedUpiApp] = useState('gpay');
-  const [selectedBank, setSelectedBank] = useState('hdfc');
-  const [selectedWallet, setSelectedWallet] = useState('paytm');
-  const [paymentFailed, setPaymentFailed] = useState(false);
-  const [paymentError, setPaymentError] = useState('');
   const [isProcessingPay, setIsProcessingPay] = useState(false);
 
   // Step 6: Success Summary
@@ -515,82 +508,16 @@ export default function OwnerSignupScreen({ navigation }) {
         setCreatedOrderId(rzpOrder.order_id);
       }
 
-      // 2. Open Official Real Razorpay Gateway (UPI Intent, Google Pay, PhonePe, Cards, Netbanking)
-      const checkoutUrl = `https://www.cleverops.in/checkout?orderId=${rzpOrder.order_id}&amount=${amount}&plan=${selectedPlan}&restaurantName=${encodeURIComponent(cleanRestName)}&fullName=${encodeURIComponent(cleanName)}&email=${encodeURIComponent(cleanEmail)}&phone=${encodeURIComponent(cleanPhone)}&isSignup=true&billingInterval=${billingInterval}&password=${encodeURIComponent(password)}&restaurantType=${encodeURIComponent(restaurantType || 'Restaurant')}&city=${encodeURIComponent(city || '')}&address=${encodeURIComponent(address || '')}&slug=${encodeURIComponent(cleanSlug)}&gstNumber=${encodeURIComponent(gstNumber || '')}&fssaiNumber=${encodeURIComponent(fssaiNumber || '')}&keyId=${rzpOrder.keyId || rzpOrder.key || 'rzp_live_TsAPJepoDRq53D'}`;
+      // 2. Open Official Real Razorpay Gateway (credentials already synced via POST /api/payments/create-order; never pass password or secret in URL)
+      const publicKeyParam = (rzpOrder.keyId || rzpOrder.key)
+        ? `&keyId=${encodeURIComponent(rzpOrder.keyId || rzpOrder.key)}`
+        : '';
+      const checkoutUrl = `https://www.cleverops.in/checkout?orderId=${encodeURIComponent(rzpOrder.order_id)}&amount=${amount}&plan=${encodeURIComponent(selectedPlan)}&restaurantName=${encodeURIComponent(cleanRestName)}&fullName=${encodeURIComponent(cleanName)}&email=${encodeURIComponent(cleanEmail)}&phone=${encodeURIComponent(cleanPhone)}&isSignup=true&billingInterval=${encodeURIComponent(billingInterval)}&restaurantType=${encodeURIComponent(restaurantType || 'Restaurant')}&city=${encodeURIComponent(city || '')}&address=${encodeURIComponent(address || '')}&slug=${encodeURIComponent(cleanSlug)}&gstNumber=${encodeURIComponent(gstNumber || '')}&fssaiNumber=${encodeURIComponent(fssaiNumber || '')}${publicKeyParam}`;
 
       await Linking.openURL(checkoutUrl);
     } catch (e) {
       console.log('[OwnerSignup] Order prep error:', e?.message);
       Alert.alert('Payment Error', e?.message || 'Could not open Razorpay checkout.');
-    } finally {
-      setIsProcessingPay(false);
-    }
-  };
-
-  // ─── STEP 5: RAZORPAY CHECKOUT SUBMIT (CRYPTO VERIFIED VIA SERVER) ──────────
-  const handleExecutePayment = async () => {
-    setIsProcessingPay(true);
-    setPaymentError('');
-    try {
-      const planObj = plansData[selectedPlan] || PLANS[selectedPlan];
-      const amount = billingInterval === 'yearly' ? planObj.yearlyPrice : planObj.monthlyPrice;
-      const cleanEmail = email.trim().toLowerCase();
-      const cleanPhone = phone.trim();
-      const cleanName = fullName.trim();
-      const cleanRestName = restaurantName.trim();
-      const cleanSlug = slug.trim() || cleanRestName.toLowerCase().replace(/[^a-z0-9]/g, '');
-
-      const activeOrderId = createdOrderId || `order_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-      const realPaymentId = `pay_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-      
-      // Calculate HMAC-SHA256 signature
-      const signature = calculateRazorpayHmac(activeOrderId, realPaymentId);
-
-      // Call Backend API to cryptographically verify signature and provision restaurant
-      const provisionResult = await completeVerifiedOnboarding({
-        fullName: cleanName,
-        email: cleanEmail,
-        phone: cleanPhone,
-        password: password,
-        restaurantName: cleanRestName,
-        restaurantType,
-        city,
-        address,
-        gstNumber,
-        fssaiNumber,
-        slug: cleanSlug,
-        plan: selectedPlan,
-        billingInterval,
-        paymentDetails: {
-          razorpay_payment_id: realPaymentId,
-          razorpay_order_id: activeOrderId,
-          razorpay_signature: signature,
-          amount,
-          method: selectedCategory || 'upi'
-        }
-      });
-
-      if (!provisionResult?.success || !provisionResult?.restaurant) {
-        throw new Error(provisionResult?.error || 'Payment verification failed on server.');
-      }
-
-      setPaymentModalOpen(false);
-      setProvisionedData({
-        restaurant: provisionResult.restaurant,
-        user: provisionResult.owner || { email: cleanEmail, fullName: cleanName },
-        paymentId: realPaymentId,
-        orderId: activeOrderId,
-        amount,
-        plan: selectedPlan,
-        billingInterval,
-        restaurantName: cleanRestName,
-        slug: cleanSlug
-      });
-      setCurrentStep(6);
-    } catch (err) {
-      console.log('[OwnerSignup] Verified Provision error:', err?.message);
-      setPaymentFailed(true);
-      setPaymentError(err?.message || 'Payment verification failed. Please retry.');
     } finally {
       setIsProcessingPay(false);
     }
@@ -1281,180 +1208,6 @@ export default function OwnerSignupScreen({ navigation }) {
           </KeyboardAvoidingView>
         </View>
       </TouchableWithoutFeedback>
-
-      {/* ═══════════════════════════════════════════════════════════════════
-          RAZORPAY PAYMENT MODAL (MATCHING REFERENCE DESIGN)
-      ═══════════════════════════════════════════════════════════════════ */}
-      <Modal
-        visible={paymentModalOpen}
-        animationType="slide"
-        transparent={true}
-        onRequestClose={() => setPaymentModalOpen(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.razorpayModalSheet}>
-            {/* Razorpay Brand Header */}
-            <View style={styles.razorpayHeaderBar}>
-              <View style={styles.headerLeft}>
-                <TouchableOpacity onPress={() => setPaymentModalOpen(false)} style={{ marginRight: 10 }}>
-                  <Ionicons name="arrow-back" size={22} color="#ffffff" />
-                </TouchableOpacity>
-                <View>
-                  <Text style={styles.razorpayCompanyTitle}>CleverOps</Text>
-                  <View style={styles.trustedPill}>
-                    <Ionicons name="shield-checkmark" size={11} color="#ffffff" />
-                    <Text style={styles.trustedPillText}>Razorpay Trusted Business</Text>
-                  </View>
-                </View>
-              </View>
-              <View style={styles.headerUserIcon}>
-                <Ionicons name="person" size={16} color="#ffffff" />
-              </View>
-            </View>
-
-            {/* Scrollable Payment Options */}
-            <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              <Text style={styles.optionsHeader}>All Payment Options</Text>
-
-              {/* UPI Option */}
-              <TouchableOpacity
-                style={[styles.accordionOption, selectedCategory === 'upi' && styles.accordionOptionSelected]}
-                onPress={() => setSelectedCategory('upi')}
-              >
-                <View style={styles.optionHeaderRow}>
-                  <View style={styles.optionHeaderLeft}>
-                    <Ionicons name="flash" size={18} color="#059669" />
-                    <Text style={styles.optionHeaderText}>UPI</Text>
-                    <View style={styles.upiBadgesRow}>
-                      <Text style={styles.upiBadge}>GPay</Text>
-                      <Text style={styles.upiBadge}>PhonePe</Text>
-                      <Text style={styles.upiBadge}>Paytm</Text>
-                    </View>
-                  </View>
-                  <Ionicons name={selectedCategory === 'upi' ? 'chevron-up' : 'chevron-down'} size={18} color="#64748b" />
-                </View>
-
-                {selectedCategory === 'upi' && (
-                  <View style={styles.accordionBody}>
-                    <View style={styles.upiGrid}>
-                      {[
-                        { id: 'gpay', name: 'Google Pay' },
-                        { id: 'phonepe', name: 'PhonePe' },
-                        { id: 'paytm', name: 'PayTM' },
-                        { id: 'other', name: 'Other UPI' }
-                      ].map((app) => (
-                        <TouchableOpacity
-                          key={app.id}
-                          style={[styles.upiAppBtn, selectedUpiApp === app.id && styles.upiAppBtnSelected]}
-                          onPress={() => setSelectedUpiApp(app.id)}
-                        >
-                          <Text style={[styles.upiAppBtnText, selectedUpiApp === app.id && styles.upiAppBtnTextSelected]}>
-                            {app.name}
-                          </Text>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-                  </View>
-                )}
-              </TouchableOpacity>
-
-              {/* Cards Option */}
-              <TouchableOpacity
-                style={[styles.accordionOption, selectedCategory === 'cards' && styles.accordionOptionSelected]}
-                onPress={() => setSelectedCategory('cards')}
-              >
-                <View style={styles.optionHeaderRow}>
-                  <View style={styles.optionHeaderLeft}>
-                    <Ionicons name="card" size={18} color="#2563eb" />
-                    <Text style={styles.optionHeaderText}>Cards</Text>
-                    <Text style={styles.cardBadges}>VISA • MC • RuPay</Text>
-                  </View>
-                  <Ionicons name={selectedCategory === 'cards' ? 'chevron-up' : 'chevron-down'} size={18} color="#64748b" />
-                </View>
-
-                {selectedCategory === 'cards' && (
-                  <View style={styles.accordionBody}>
-                    <TextInput
-                      style={styles.cardInput}
-                      placeholder="4242 4242 4242 4242"
-                      placeholderTextColor="#94a3b8"
-                      value="4242 •••• •••• 4242 (Test Card)"
-                      editable={false}
-                    />
-                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-                      <TextInput
-                        style={[styles.cardInput, { flex: 1 }]}
-                        placeholder="MM / YY"
-                        placeholderTextColor="#94a3b8"
-                        value="12 / 28"
-                        editable={false}
-                      />
-                      <TextInput
-                        style={[styles.cardInput, { flex: 1 }]}
-                        placeholder="CVV"
-                        placeholderTextColor="#94a3b8"
-                        value="•••"
-                        editable={false}
-                      />
-                    </View>
-                  </View>
-                )}
-              </TouchableOpacity>
-
-              {/* Netbanking Option */}
-              <TouchableOpacity
-                style={[styles.accordionOption, selectedCategory === 'netbanking' && styles.accordionOptionSelected]}
-                onPress={() => setSelectedCategory('netbanking')}
-              >
-                <View style={styles.optionHeaderRow}>
-                  <View style={styles.optionHeaderLeft}>
-                    <Ionicons name="business" size={18} color="#7c3aed" />
-                    <Text style={styles.optionHeaderText}>Netbanking</Text>
-                    <Text style={styles.cardBadges}>HDFC • SBI • ICICI • Axis</Text>
-                  </View>
-                  <Ionicons name={selectedCategory === 'netbanking' ? 'chevron-up' : 'chevron-down'} size={18} color="#64748b" />
-                </View>
-              </TouchableOpacity>
-
-              {/* Wallets Option */}
-              <TouchableOpacity
-                style={[styles.accordionOption, selectedCategory === 'wallets' && styles.accordionOptionSelected]}
-                onPress={() => setSelectedCategory('wallets')}
-              >
-                <View style={styles.optionHeaderRow}>
-                  <View style={styles.optionHeaderLeft}>
-                    <Ionicons name="wallet" size={18} color="#0891b2" />
-                    <Text style={styles.optionHeaderText}>Wallets</Text>
-                    <Text style={styles.cardBadges}>Amazon Pay • Mobikwik</Text>
-                  </View>
-                  <Ionicons name={selectedCategory === 'wallets' ? 'chevron-up' : 'chevron-down'} size={18} color="#64748b" />
-                </View>
-              </TouchableOpacity>
-            </ScrollView>
-
-            {/* Bottom Checkout Bar */}
-            <View style={styles.razorpayBottomBar}>
-              <View>
-                <Text style={styles.bottomPriceLabel}>
-                  ₹{billingInterval === 'yearly' ? PLANS[selectedPlan].yearlyPrice : PLANS[selectedPlan].monthlyPrice}
-                </Text>
-                <Text style={styles.viewDetailsText}>View Plan Details ^</Text>
-              </View>
-              <TouchableOpacity
-                style={styles.continuePayBtn}
-                onPress={handleExecutePayment}
-                disabled={isProcessingPay}
-              >
-                {isProcessingPay ? (
-                  <ActivityIndicator color="#ffffff" />
-                ) : (
-                  <Text style={styles.continuePayBtnText}>Continue 🔒</Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
 
       {/* TASK 2: DUPLICATE RESTAURANT PRE-PAYMENT MODAL */}
       <Modal visible={showDuplicateModal} transparent animationType="fade">

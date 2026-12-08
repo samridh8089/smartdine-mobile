@@ -78,10 +78,13 @@ export default function OwnerWebScreen({ navigation, route }) {
     } catch (_) {}
   };
 
-  // 3. Pre-inject session token before page loads (memoized so script reference is stable)
+  // 3. Pre-inject session token strictly on trusted CleverOps HTTPS origin before page loads
   const injectedAuthScript = useMemo(() => `
     (function() {
       try {
+        var isTrustedOrigin = window.location.protocol === 'https:' &&
+          (window.location.hostname === 'www.cleverops.in' || window.location.hostname === 'cleverops.in');
+        if (!isTrustedOrigin) return;
         ${sessionJson ? `
           var sessionObj = ${sessionJson};
           if (sessionObj && sessionObj.access_token) {
@@ -179,6 +182,27 @@ export default function OwnerWebScreen({ navigation, route }) {
               Linking.openURL(cleaned).catch(() => {});
             } catch (_) {}
             return false;
+          }
+          if (request.isTopFrame === false) {
+            return true;
+          }
+          if (/^https?:\/\//i.test(request.url)) {
+            try {
+              const parsed = new URL(request.url);
+              const host = (parsed.hostname || '').toLowerCase();
+              const isAllowedHost =
+                parsed.protocol === 'https:' &&
+                (host === 'www.cleverops.in' ||
+                 host === 'cleverops.in' ||
+                 host === 'checkout.razorpay.com' ||
+                 host === 'api.razorpay.com');
+              if (!isAllowedHost) {
+                Linking.openURL(request.url).catch(() => {});
+                return false;
+              }
+            } catch (_) {
+              return false;
+            }
           }
           return true;
         }}

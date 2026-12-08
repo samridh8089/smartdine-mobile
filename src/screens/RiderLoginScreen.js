@@ -49,17 +49,7 @@ export default function RiderLoginScreen({ navigation }) {
         return;
       }
 
-      // Check cached rider profile
-      const cached = await AsyncStorage.getItem('@cleverops_rider_profile');
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (parsed?.id === session.user.id) {
-          navigation.replace('RiderHome', { profile: parsed });
-          return;
-        }
-      }
-
-      // Fetch profile
+      // Always revalidate active profile from Supabase on session restore
       await fetchRiderProfile(session.user.id);
       return;
     } catch (err) {
@@ -71,20 +61,41 @@ export default function RiderLoginScreen({ navigation }) {
 
   async function fetchRiderProfile(userId) {
     try {
-      const { data: profile } = await supabase
+      const { data: profile, error } = await supabase
         .from('profiles')
         .select('*, restaurants(name, settings)')
         .eq('id', userId)
         .maybeSingle();
 
-      const emailLocalName = profile?.email ? String(profile.email).split('@')[0] : '';
+      const staffMeta = profile?.restaurants?.settings?.staff_metadata?.[userId];
+      const effectiveRole = String(staffMeta?.role || profile?.role || '').toLowerCase().trim();
+      const isDeactivated = profile?.is_active === false || staffMeta?.is_active === false;
+      const isAllowedRiderRole =
+        ['rider', 'delivery', 'owner', 'manager', 'supervisor'].includes(effectiveRole) ||
+        staffMeta?.department === 'delivery';
+
+      if (error || !profile || !profile.restaurant_id || isDeactivated || !isAllowedRiderRole) {
+        await AsyncStorage.removeItem('@cleverops_rider_profile').catch(() => {});
+        await supabase.auth.signOut().catch(() => {});
+        const msg = isDeactivated
+          ? 'Your rider account has been deactivated. Contact your restaurant manager.'
+          : 'Your account is not linked to an active restaurant rider profile.';
+        setErrorMsg(msg);
+        Alert.alert('Access Denied', msg);
+        setCheckingSession(false);
+        animateIn();
+        return;
+      }
+
+      const emailLocalName = profile.email ? String(profile.email).split('@')[0] : '';
       const riderProfile = {
         id: userId,
-        full_name: profile?.full_name || emailLocalName || 'Rider',
-        role: profile?.role || 'rider',
-        restaurant_id: profile?.restaurant_id || '655080e7-2b99-4dd2-b0ed-0329beaad81d',
-        restaurant_name: profile?.restaurants?.name || 'The Bistro Cafe - Flagship',
-        phone: profile?.phone || '',
+        full_name: staffMeta?.full_name || profile.full_name || emailLocalName || 'Rider',
+        role: effectiveRole || 'rider',
+        restaurant_id: profile.restaurant_id,
+        restaurant_name: profile.restaurants?.name || 'Restaurant',
+        phone: profile.phone || '',
+        is_active: true,
       };
 
       await AsyncStorage.setItem('@cleverops_rider_profile', JSON.stringify(riderProfile));

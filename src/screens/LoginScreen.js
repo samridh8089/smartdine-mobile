@@ -81,23 +81,27 @@ export default function LoginScreen({ navigation, route }) {
         return;
       }
 
-      // 2. Active session exists: fast launch from cached profile
-      const cachedProfileRaw = await AsyncStorage.getItem('@smartdine_auth_profile');
-      if (cachedProfileRaw) {
-        try {
-          const cachedProfile = JSON.parse(cachedProfileRaw);
-          if (cachedProfile?.id === session.user.id && cachedProfile?.role) {
-            navigateByRole(cachedProfile.role, cachedProfile, session);
-            return;
-          }
-        } catch (_) {}
-      }
-
-      // 3. Fallback: fetch profile from Supabase and navigate
+      // 2. Always verify live server profile active status before routing cached session
       await fetchProfileAndNavigate(session.user.id, session);
       return;
     } catch (e) {
       console.log('[LoginScreen] session check error:', e?.message);
+      // Offline-only fallback if cached active profile matches authenticated user
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const cachedProfileRaw = await AsyncStorage.getItem('@smartdine_auth_profile');
+        if (session?.user?.id && cachedProfileRaw) {
+          const cachedProfile = JSON.parse(cachedProfileRaw);
+          if (
+            cachedProfile?.id === session.user.id &&
+            cachedProfile?.role &&
+            cachedProfile?.is_active !== false
+          ) {
+            navigateByRole(cachedProfile.role, cachedProfile, session);
+            return;
+          }
+        }
+      } catch (_) {}
     }
     setCheckingSession(false);
     animateIn();

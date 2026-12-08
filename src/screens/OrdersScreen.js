@@ -548,18 +548,6 @@ export default function OrdersScreen({ route }) {
               .eq('order_id', orderId)
               .neq('status', 'cancelled');
           }
-
-          if (['served', 'completed'].includes(newStatus)) {
-            try {
-              await supabase
-                .from('inventory_reservations')
-                .update({ status: 'CONSUMED', updated_at: now })
-                .eq('order_id', orderId)
-                .eq('status', 'ACTIVE');
-            } catch (resErr) {
-              console.log('[OrdersScreen] Reservation update notice:', resErr?.message);
-            }
-          }
         }
       } catch (e) {
         console.log('[OrdersScreen] Background sync error:', e?.message);

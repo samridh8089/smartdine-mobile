@@ -10,6 +10,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system';
 import { supabase } from '../lib/supabase';
+import { fetchWithAuth } from '../lib/apiClient';
 import { CONFIG } from '../shared/config';
 import { COLORS, FONTS, RADIUS, SHADOWS, formatCurrency } from '../lib/theme';
 
@@ -223,28 +224,23 @@ export default function MenuMobileScreen({ route, navigation }) {
     throw new Error('Could not extract image data from selected file.');
   };
 
-  // Helper: Upload Image to Supabase Storage via backend API
+  // Helper: Upload Image to Supabase Storage via authenticated backend API
   const uploadDishImageToStorage = async (restId, itemId, dataUrl) => {
     if (!dataUrl) return '';
     if (dataUrl.startsWith('http://') || dataUrl.startsWith('https://')) return dataUrl;
-    try {
-      const res = await fetch(`${CONFIG.API_BASE_URL}/api/ai-menu/upload-image`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          restaurantId: restId,
-          itemId: itemId || `dish_${Date.now()}`,
-          imageUrl: dataUrl,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && data.storageUrl) {
-        return data.storageUrl;
-      }
-    } catch (e) {
-      console.log('[Upload Warning] Server upload error:', e?.message);
+    const res = await fetchWithAuth('/api/ai-menu/upload-image', {
+      method: 'POST',
+      body: JSON.stringify({
+        restaurantId: restId,
+        itemId: itemId || `dish_${Date.now()}`,
+        imageUrl: dataUrl,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.storageUrl) {
+      return data.storageUrl;
     }
-    return dataUrl;
+    throw new Error(data.error || data.message || `Image upload failed (${res.status}). Please retry.`);
   };
 
   // 1. ADD / EDIT DISH MEDIA PICKERS
@@ -519,9 +515,8 @@ export default function MenuMobileScreen({ route, navigation }) {
 
     try {
       const requestId = `req_mobile_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-      const res = await fetch(`${CONFIG.API_BASE_URL}/api/ai-menu/analyze`, {
+      const res = await fetchWithAuth('/api/ai-menu/analyze', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           restaurantId: activeRestId,
           images: images || [],

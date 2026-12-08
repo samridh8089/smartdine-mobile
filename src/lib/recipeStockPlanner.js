@@ -896,6 +896,27 @@ export async function saveBazaarList(restaurantId, list, supabaseClient, apiBase
     return { success: false, lists: [], error: 'Missing required details' };
   }
 
+  // 1. Prefer server API (atomic JSONB patch + role check) when an authenticated session is available
+  try {
+    const sessionData = supabaseClient.auth?.getSession ? (await supabaseClient.auth.getSession())?.data : null;
+    const token = sessionData?.session?.access_token;
+    if (token) {
+      const res = await fetch(`${apiBaseUrl}/api/staff/bazaar-lists`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ restaurantId, action: 'upsert', list })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        return { success: true, lists: compactLists(data.lists || []) };
+      }
+      if (res.status >= 400 && res.status < 500) {
+        return { success: false, lists: [], error: data?.error || 'Failed to save bazaar list' };
+      }
+    }
+  } catch {}
+
+  // 2. Fallback via staff-gated atomic RPC (or fresh read-modify-write if RPC unavailable / mock client)
   try {
     const { data: rest } = await supabaseClient
       .from('restaurants')
@@ -909,56 +930,38 @@ export async function saveBazaarList(restaurantId, list, supabaseClient, apiBase
     const next = compactLists(
       idx >= 0 ? existing.map((l, i) => (i === idx ? updatedList : l)) : [updatedList, ...existing]
     );
-    const { error } = await supabaseClient
-      .from('restaurants')
-      .update({ settings: { ...curSettings, bazaar_lists: next } })
-      .eq('id', restaurantId);
-    if (!error) return { success: true, lists: next };
-  } catch {}
 
-  try {
-    const { data: sessionData } = await supabaseClient.auth.getSession();
-    const token = sessionData?.session?.access_token;
-    if (token) {
-      const res = await fetch(`${apiBaseUrl}/api/staff/bazaar-lists`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ restaurantId, action: 'upsert', list })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data?.success) {
-        return { success: true, lists: compactLists(data.lists || []) };
-      }
-      return { success: false, lists: [], error: data?.error || 'Failed to save bazaar list' };
+    const { error: rpcError } = typeof supabaseClient.rpc === 'function'
+      ? await supabaseClient.rpc('patch_restaurant_settings_key_staff', {
+          p_restaurant_id: restaurantId,
+          p_key: 'bazaar_lists',
+          p_value: next
+        })
+      : { error: { code: 'PGRST202' } };
+
+    if (!rpcError) return { success: true, lists: next };
+
+    const msg = String(rpcError?.message || '').toLowerCase();
+    const isMissingRpc = rpcError?.code === 'PGRST202' || rpcError?.code === '42883' || msg.includes('patch_restaurant_settings_key_staff');
+    if (isMissingRpc) {
+      const { error } = await supabaseClient
+        .from('restaurants')
+        .update({ settings: { ...curSettings, bazaar_lists: next } })
+        .eq('id', restaurantId);
+      if (!error) return { success: true, lists: next };
+      return { success: false, lists: existing, error: error.message };
     }
+    return { success: false, lists: existing, error: rpcError.message || 'Failed to save bazaar list' };
   } catch (err) {
     return { success: false, lists: [], error: err?.message || 'Failed to save bazaar list' };
   }
-
-  return { success: false, lists: [], error: 'Unable to persist bazaar list' };
 }
 
 export async function deleteBazaarList(restaurantId, listId, supabaseClient, apiBaseUrl = 'https://www.cleverops.in') {
   if (!restaurantId || !listId || !supabaseClient) return { success: false, lists: [] };
 
   try {
-    const { data: rest } = await supabaseClient
-      .from('restaurants')
-      .select('settings')
-      .eq('id', restaurantId)
-      .maybeSingle();
-    const curSettings = rest?.settings && typeof rest.settings === 'object' ? rest.settings : {};
-    const existing = Array.isArray(curSettings.bazaar_lists) ? curSettings.bazaar_lists : [];
-    const next = compactLists(existing.filter(l => l?.id !== listId));
-    const { error } = await supabaseClient
-      .from('restaurants')
-      .update({ settings: { ...curSettings, bazaar_lists: next } })
-      .eq('id', restaurantId);
-    if (!error) return { success: true, lists: next };
-  } catch {}
-
-  try {
-    const { data: sessionData } = await supabaseClient.auth.getSession();
+    const sessionData = supabaseClient.auth?.getSession ? (await supabaseClient.auth.getSession())?.data : null;
     const token = sessionData?.session?.access_token;
     if (token) {
       const res = await fetch(`${apiBaseUrl}/api/staff/bazaar-lists`, {
@@ -970,6 +973,40 @@ export async function deleteBazaarList(restaurantId, listId, supabaseClient, api
       if (res.ok && data?.success) {
         return { success: true, lists: compactLists(data.lists || []) };
       }
+      if (res.status >= 400 && res.status < 500) {
+        return { success: false, lists: [], error: data?.error || 'Failed to delete bazaar list' };
+      }
+    }
+  } catch {}
+
+  try {
+    const { data: rest } = await supabaseClient
+      .from('restaurants')
+      .select('settings')
+      .eq('id', restaurantId)
+      .maybeSingle();
+    const curSettings = rest?.settings && typeof rest.settings === 'object' ? rest.settings : {};
+    const existing = Array.isArray(curSettings.bazaar_lists) ? curSettings.bazaar_lists : [];
+    const next = compactLists(existing.filter(l => l?.id !== listId));
+
+    const { error: rpcError } = typeof supabaseClient.rpc === 'function'
+      ? await supabaseClient.rpc('patch_restaurant_settings_key_staff', {
+          p_restaurant_id: restaurantId,
+          p_key: 'bazaar_lists',
+          p_value: next
+        })
+      : { error: { code: 'PGRST202' } };
+
+    if (!rpcError) return { success: true, lists: next };
+
+    const msg = String(rpcError?.message || '').toLowerCase();
+    const isMissingRpc = rpcError?.code === 'PGRST202' || rpcError?.code === '42883' || msg.includes('patch_restaurant_settings_key_staff');
+    if (isMissingRpc) {
+      const { error } = await supabaseClient
+        .from('restaurants')
+        .update({ settings: { ...curSettings, bazaar_lists: next } })
+        .eq('id', restaurantId);
+      if (!error) return { success: true, lists: next };
     }
   } catch {}
 

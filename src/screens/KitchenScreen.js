@@ -437,17 +437,6 @@ export default function KitchenScreen({ route }) {
             if (batch.order_id) {
               await supabase.from('orders').update({ status: newStatus }).eq('id', batch.order_id);
             }
-            if (['served', 'completed', 'ready'].includes(newStatus)) {
-              try {
-                await supabase
-                  .from('inventory_reservations')
-                  .update({ status: 'CONSUMED', updated_at: nowIso })
-                  .or(`batch_id.eq.${targetId},order_id.eq.${batch.order_id}`)
-                  .eq('status', 'ACTIVE');
-              } catch (resErr) {
-                console.log('[KitchenScreen] Reservation update notice:', resErr?.message);
-              }
-            }
           } catch (dbErr) {
             console.log('[KitchenScreen] Direct update error (queueing offline):', dbErr?.message);
             setIsOffline(true);
