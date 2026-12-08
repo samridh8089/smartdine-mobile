@@ -671,6 +671,7 @@ export default function RiderScreen({ navigation, route }) {
     loadOrders(false, historyRange);
 
     let channel = null;
+    let broadcastChannel = null;
     if (restaurantId) {
       channel = supabase
         .channel(`rider-delivery-${restaurantId}`)
@@ -696,6 +697,13 @@ export default function RiderScreen({ navigation, route }) {
           }
         )
         .subscribe();
+
+      broadcastChannel = supabase
+        .channel(`rider_portal_${restaurantId}`)
+        .on('broadcast', { event: 'order-status-updated' }, () => {
+          loadOrders(false);
+        })
+        .subscribe();
     }
 
     const appStateSub = AppState.addEventListener('change', (nextState) => {
@@ -714,6 +722,7 @@ export default function RiderScreen({ navigation, route }) {
       appStateSub?.remove?.();
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       if (channel) supabase.removeChannel(channel);
+      if (broadcastChannel) supabase.removeChannel(broadcastChannel);
     };
   }, [loadOrders, restaurantId, historyRange]);
 

@@ -251,8 +251,8 @@ export default function OwnerSignupScreen({ navigation }) {
         }
       }
 
-      // Dispatch 8-digit Email OTP via CleverOps server (Resend API)
-      const otpRes = await fetch('https://www.cleverops.in/api/auth/send-otp', {
+      // Dispatch 8-digit Email OTP via configured CleverOps API server (Resend API)
+      const otpRes = await fetch(`${CONFIG.API_BASE_URL}/api/auth/send-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -345,7 +345,7 @@ export default function OwnerSignupScreen({ navigation }) {
       const cleanEmail = email.trim().toLowerCase();
       const cleanName = fullName.trim();
       
-      const resendRes = await fetch('https://www.cleverops.in/api/auth/send-otp', {
+      const resendRes = await fetch(`${CONFIG.API_BASE_URL}/api/auth/send-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

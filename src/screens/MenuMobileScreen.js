@@ -150,17 +150,40 @@ export default function MenuMobileScreen({ route, navigation }) {
     };
   }, [restaurantId, loadMenuData]);
 
-  // Toggle item availability (86 item / in-stock)
+  // Toggle item availability (86 item / in-stock) with live ingredient stock verification
   const toggleItemAvailability = async (item) => {
     const newStatus = !item.is_available;
     setUpdatingItemId(item.id);
 
-    // Optimistic update
-    setMenuItems(prev =>
-      prev.map(m => m.id === item.id ? { ...m, is_available: newStatus } : m)
-    );
-
     try {
+      if (newStatus === true && restaurantId) {
+        try {
+          const stockRes = await fetch(`${CONFIG.API_BASE_URL}/api/public/menu-stock?restaurantId=${restaurantId}`);
+          if (stockRes.ok) {
+            const stockJson = await stockRes.json();
+            const dishStock = stockJson?.menuStockMap?.[item.id];
+            if (dishStock && dishStock.isAvailable === false) {
+              const reasonTxt = Array.isArray(dishStock.outOfStockReasons) && dishStock.outOfStockReasons.length > 0
+                ? dishStock.outOfStockReasons.join(', ')
+                : 'Required recipe ingredients are out of stock.';
+              Alert.alert(
+                'Refill stock first',
+                `Cannot restore "${item.name}" to In Stock because ${reasonTxt}. Please restock in Inventory first.`
+              );
+              setUpdatingItemId(null);
+              return false;
+            }
+          }
+        } catch (stockErr) {
+          console.log('[MenuMobile] stock precheck skipped:', stockErr?.message);
+        }
+      }
+
+      // Optimistic update
+      setMenuItems(prev =>
+        prev.map(m => m.id === item.id ? { ...m, is_available: newStatus } : m)
+      );
+
       const { error } = await supabase
         .from('menu_items')
         .update({ is_available: newStatus, updated_at: new Date().toISOString() })
@@ -173,9 +196,12 @@ export default function MenuMobileScreen({ route, navigation }) {
         setMenuItems(prev =>
           prev.map(m => m.id === item.id ? { ...m, is_available: item.is_available } : m)
         );
+        return false;
       }
+      return true;
     } catch (e) {
       console.log('[MenuMobile] toggle availability error:', e?.message);
+      return false;
     } finally {
       setUpdatingItemId(null);
     }
@@ -1102,8 +1128,10 @@ export default function MenuMobileScreen({ route, navigation }) {
                       selectedItem.is_available !== false ? styles.toggleStockBtnOut : styles.toggleStockBtnIn
                     ]}
                     onPress={async () => {
-                      await toggleItemAvailability(selectedItem);
-                      setSelectedItem(prev => prev ? { ...prev, is_available: !prev.is_available } : null);
+                      const ok = await toggleItemAvailability(selectedItem);
+                      if (ok) {
+                        setSelectedItem(prev => prev ? { ...prev, is_available: !prev.is_available } : null);
+                      }
                     }}
                   >
                     <Ionicons

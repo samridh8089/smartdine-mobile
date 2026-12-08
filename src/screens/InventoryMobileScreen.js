@@ -830,9 +830,22 @@ export default function InventoryMobileScreen({ route, navigation }) {
           .insert(ingredientsToInsert);
 
         if (ingErr) throw ingErr;
+      } else if (recipeId) {
+        // No ingredients left: delete empty recipe and restore dish availability
+        await supabase.from('inventory_recipes').delete().eq('id', recipeId).eq('restaurant_id', restaurantId);
+        await supabase
+          .from('menu_items')
+          .update({ is_available: true, updated_at: new Date().toISOString() })
+          .eq('id', selectedMenuItemForRecipe.id)
+          .eq('restaurant_id', restaurantId);
       }
 
-      Alert.alert('Recipe Saved', `Saved recipe for "${selectedMenuItemForRecipe.name}" with ${validIngredients.length} ingredient(s)!\nTotal portion cost: ₹${totalRecipeCost.toFixed(2)}`);
+      Alert.alert(
+        validIngredients.length > 0 ? 'Recipe Saved' : 'Recipe Removed',
+        validIngredients.length > 0
+          ? `Saved recipe for "${selectedMenuItemForRecipe.name}" with ${validIngredients.length} ingredient(s)!\nTotal portion cost: ₹${totalRecipeCost.toFixed(2)}`
+          : `Removed recipe for "${selectedMenuItemForRecipe.name}" and restored dish availability.`
+      );
       setShowRecipeModal(false);
       await loadInventoryData();
     } catch (e) {
@@ -840,6 +853,44 @@ export default function InventoryMobileScreen({ route, navigation }) {
     } finally {
       setSavingRecipe(false);
     }
+  };
+
+  const handleDeleteRecipe = (menuItem) => {
+    const existingRec = recipes.find(r => r.menu_item_id === menuItem.id);
+    if (!existingRec?.id) return;
+    Alert.alert(
+      'Delete Recipe',
+      `Remove recipe for "${menuItem.name}"? This will unlink ingredients and restore the dish to In Stock.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete Recipe',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await supabase.from('inventory_recipe_ingredients').delete().eq('recipe_id', existingRec.id);
+              const { error } = await supabase
+                .from('inventory_recipes')
+                .delete()
+                .eq('id', existingRec.id)
+                .eq('restaurant_id', restaurantId);
+              if (error) throw error;
+
+              await supabase
+                .from('menu_items')
+                .update({ is_available: true, updated_at: new Date().toISOString() })
+                .eq('id', menuItem.id)
+                .eq('restaurant_id', restaurantId);
+
+              Alert.alert('Recipe Deleted', `"${menuItem.name}" recipe removed and availability restored.`);
+              await loadInventoryData();
+            } catch (e) {
+              Alert.alert('Error', e?.message || 'Failed to delete recipe.');
+            }
+          }
+        }
+      ]
+    );
   };
 
   // 6. SMART RECIPE AI HANDLERS
@@ -1292,6 +1343,15 @@ export default function InventoryMobileScreen({ route, navigation }) {
             <Ionicons name="sparkles" size={14} color="#7c3aed" />
             <Text style={styles.recipeActionBtnAiText}>AI Recipe</Text>
           </TouchableOpacity>
+
+          {hasRecipe && (
+            <TouchableOpacity
+              style={styles.actionBtnDelete}
+              onPress={() => handleDeleteRecipe(menuItem)}
+            >
+              <Ionicons name="trash-outline" size={14} color="#ef4444" />
+            </TouchableOpacity>
+          )}
         </View>
       </View>
     );

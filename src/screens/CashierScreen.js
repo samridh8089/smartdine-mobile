@@ -121,12 +121,18 @@ export default function CashierScreen({ route }) {
       });
     }
 
+    const taxableBase = Math.max(0, subtotal - discountAmount);
+    const halfTaxPct = (taxableBase > 0 && totalTax > 0)
+      ? Number((((totalTax / taxableBase) * 100) / 2).toFixed(2))
+      : 0;
+
     return {
       subtotal: Math.round(subtotal),
       discountAmount,
       offerCode,
       cgst,
       sgst,
+      halfTaxPct,
       totalTax: Math.round(totalTax),
       roundOff,
       grandTotal,
@@ -489,14 +495,18 @@ export default function CashierScreen({ route }) {
                       </Text>
                     </View>
                   )}
-                  <View style={styles.summaryLine}>
-                    <Text style={styles.summaryLabel}>CGST (2.5%)</Text>
-                    <Text style={styles.summaryVal}>{formatCurrency(billDetails?.cgst || 0)}</Text>
-                  </View>
-                  <View style={styles.summaryLine}>
-                    <Text style={styles.summaryLabel}>SGST (2.5%)</Text>
-                    <Text style={styles.summaryVal}>{formatCurrency(billDetails?.sgst || 0)}</Text>
-                  </View>
+                  {(billDetails?.totalTax > 0) && (
+                    <>
+                      <View style={styles.summaryLine}>
+                        <Text style={styles.summaryLabel}>CGST ({billDetails?.halfTaxPct || 0}%)</Text>
+                        <Text style={styles.summaryVal}>{formatCurrency(billDetails?.cgst || 0)}</Text>
+                      </View>
+                      <View style={styles.summaryLine}>
+                        <Text style={styles.summaryLabel}>SGST ({billDetails?.halfTaxPct || 0}%)</Text>
+                        <Text style={styles.summaryVal}>{formatCurrency(billDetails?.sgst || 0)}</Text>
+                      </View>
+                    </>
+                  )}
                   {billDetails?.roundOff !== 0 && (
                     <View style={styles.summaryLine}>
                       <Text style={styles.summaryLabel}>Round Off</Text>
