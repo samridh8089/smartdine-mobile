@@ -172,6 +172,22 @@ export default function WaiterPunchScreen({ route }) {
       const resJson = await response.json();
 
       if (!response.ok || !resJson.success || !resJson.order) {
+        if (response.status === 409 && resJson.code === 'INSUFFICIENT_STOCK') {
+          loadData().catch(() => {});
+          const maxMap = resJson.maxOrderableByItem || {};
+          const detailLines = cart
+            .filter(c => maxMap[c.id])
+            .map(c => {
+              const cap = maxMap[c.id].maxServings ?? 0;
+              return `• ${c.name}: ${cap <= 0 ? 'Sold out' : `${cap} left`}`;
+            });
+          const msg = detailLines.length > 0
+            ? `${resJson.error || 'Some items just sold out.'}\n\n${detailLines.join('\n')}`
+            : (resJson.error || 'Some items in this order just sold out.');
+          const stockErr = new Error(msg);
+          stockErr.isStockShortage = true;
+          throw stockErr;
+        }
         throw new Error(resJson.error || 'Server rejected order creation');
       }
 
@@ -188,7 +204,7 @@ export default function WaiterPunchScreen({ route }) {
       setShowCart(false);
     } catch (e) {
       console.log('[FORENSIC_INVENTORY_TRACE] MOBILE_WAITER_PUNCH_ERROR:', e?.message);
-      Alert.alert('Order Placement Failed', e?.message || 'Could not save order.');
+      Alert.alert(e?.isStockShortage ? 'Insufficient Stock' : 'Order Placement Failed', e?.message || 'Could not save order.');
     } finally {
       isSubmittingRef.current = false;
       setSubmitting(false);
