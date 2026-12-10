@@ -9,8 +9,20 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
+import { fetchWithAuth } from '../lib/apiClient';
 import { COLORS } from '../lib/theme';
 import { getNotificationDiagnostics } from '../lib/notifications';
+
+const DEFAULT_MOBILE_GAME_STAGES = [
+  { stage: 1, label: '₹15 OFF Next Order', discount_type: 'flat', discount_value: 15, max_discount: 0, min_order_amount: 149 },
+  { stage: 2, label: '₹30 OFF Next Order', discount_type: 'flat', discount_value: 30, max_discount: 0, min_order_amount: 199 },
+  { stage: 3, label: '10% OFF Next Order', discount_type: 'percentage', discount_value: 10, max_discount: 75, min_order_amount: 249 },
+  { stage: 4, label: '15% OFF Next Order', discount_type: 'percentage', discount_value: 15, max_discount: 120, min_order_amount: 299 },
+  { stage: 5, label: '20% OFF Next Order', discount_type: 'percentage', discount_value: 20, max_discount: 150, min_order_amount: 349 },
+  { stage: 6, label: '25% OFF Next Order', discount_type: 'percentage', discount_value: 25, max_discount: 200, min_order_amount: 399 },
+  { stage: 7, label: '₹125 OFF Feast', discount_type: 'flat', discount_value: 125, max_discount: 0, min_order_amount: 449 },
+  { stage: 8, label: '30% OFF Master Bonus', discount_type: 'percentage', discount_value: 30, max_discount: 250, min_order_amount: 499 },
+];
 
 export default function AccountScreen({ route }) {
   const profile = route?.params?.profile ?? {};
@@ -44,6 +56,24 @@ export default function AccountScreen({ route }) {
   const [editRestPhone, setEditRestPhone] = useState('');
   const [editRestGstin, setEditRestGstin] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
+
+  // Customer Reward Game / Spin Settings State (Owner Parity)
+  const [rewardModalVisible, setRewardModalVisible] = useState(false);
+  const [loadingRewardConfig, setLoadingRewardConfig] = useState(false);
+  const [savingRewardConfig, setSavingRewardConfig] = useState(false);
+  const [rewardMode, setRewardMode] = useState('spin');
+  const [gameFinalStage, setGameFinalStage] = useState(5);
+  const [gameMinOrder, setGameMinOrder] = useState('149');
+  const [gameMaxLives, setGameMaxLives] = useState('10');
+  const [gameDifficulty, setGameDifficulty] = useState('hard');
+  const [gameExpiryDays, setGameExpiryDays] = useState('7');
+  const [gameSameTableRedeem, setGameSameTableRedeem] = useState(false);
+  const [gameReloadMinOrder, setGameReloadMinOrder] = useState('149');
+  const [gameReloadLives, setGameReloadLives] = useState('5');
+  const [gameStages, setGameStages] = useState(DEFAULT_MOBILE_GAME_STAGES.slice(0, 5));
+  const [cachedSpinRewards, setCachedSpinRewards] = useState([]);
+  const [rewardAnalytics, setRewardAnalytics] = useState(null);
+  const [rewardMenuItems, setRewardMenuItems] = useState([]);
 
   useEffect(() => {
     async function loadRest() {
@@ -231,6 +261,123 @@ export default function AccountScreen({ route }) {
       console.log('Bookings load error:', e?.message);
     } finally {
       setLoadingBookings(false);
+    }
+  };
+
+  const openRewardModal = async () => {
+    if (!restaurantId) return;
+    setRewardModalVisible(true);
+    setLoadingRewardConfig(true);
+    try {
+      const res = await fetchWithAuth(`/api/staff/customer-ux-settings?restaurantId=${encodeURIComponent(restaurantId)}`, {
+        method: 'GET',
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json?.success) {
+        setRewardMode(json.reward_mode || 'spin');
+        const cfg = json.game_reward_config || {};
+        const finalStg = Math.min(8, Math.max(2, Number(cfg.final_stage || 5)));
+        setGameFinalStage(finalStg);
+        setGameMinOrder(String(cfg.min_order_to_play ?? 149));
+        setGameMaxLives(String(cfg.max_lives ?? 10));
+        setGameDifficulty(cfg.difficulty === 'extreme' ? 'extreme' : 'hard');
+        setGameExpiryDays(String(cfg.voucher_expiry_days ?? 7));
+        setGameSameTableRedeem(Boolean(cfg.allow_same_table_redeem));
+        setGameReloadMinOrder(String(cfg.reload_order_amount ?? 149));
+        setGameReloadLives(String(cfg.reload_lives ?? 5));
+        setGameStages(Array.isArray(cfg.stages) && cfg.stages.length > 0 ? cfg.stages : DEFAULT_MOBILE_GAME_STAGES.slice(0, finalStg));
+        setCachedSpinRewards(Array.isArray(json.spin_rewards) ? json.spin_rewards : []);
+        setRewardAnalytics(json.analytics || null);
+        setRewardMenuItems(Array.isArray(json.menu_items) ? json.menu_items : []);
+      } else {
+        const s = restaurantData?.settings || {};
+        setRewardMode(s.reward_mode || (s.spin_wheel_enabled === false ? 'off' : 'spin'));
+      }
+    } catch (e) {
+      console.log('Reward config load warning:', e?.message);
+    } finally {
+      setLoadingRewardConfig(false);
+    }
+  };
+
+  const handleMobileFinalStageChange = (delta) => {
+    const nextFinal = Math.min(8, Math.max(2, gameFinalStage + delta));
+    setGameFinalStage(nextFinal);
+    setGameStages(prev => {
+      const next = [];
+      for (let i = 1; i <= nextFinal; i++) {
+        const match = prev.find(st => Number(st.stage) === i);
+        next.push(match || { ...DEFAULT_MOBILE_GAME_STAGES[i - 1] });
+      }
+      return next;
+    });
+  };
+
+  const handleSaveRewardConfig = async () => {
+    if (!restaurantId || savingRewardConfig) return;
+    setSavingRewardConfig(true);
+    try {
+      const payload = {
+        type: 'spin_rewards',
+        restaurantId,
+        rewardMode,
+        spinWheelEnabled: rewardMode === 'spin',
+        spinRewards: cachedSpinRewards,
+        gameRewardConfig: {
+          final_stage: gameFinalStage,
+          min_order_to_play: Math.max(0, Number(gameMinOrder) || 0),
+          max_lives: Math.min(25, Math.max(3, Number(gameMaxLives) || 10)),
+          difficulty: gameDifficulty,
+          voucher_expiry_days: Math.min(30, Math.max(1, Number(gameExpiryDays) || 7)),
+          allow_same_table_redeem: gameSameTableRedeem,
+          reload_order_amount: Math.max(0, Number(gameReloadMinOrder) || 0),
+          reload_lives: Math.min(25, Math.max(1, Number(gameReloadLives) || 5)),
+          stages: gameStages.map((st, idx) => ({
+            ...st,
+            stage: idx + 1,
+            discount_value: st.discount_type === 'free_item'
+              ? Math.max(0, Number(st.free_item_price ?? st.discount_value) || 0)
+              : Math.max(1, Number(st.discount_value) || 10),
+            min_order_amount: Math.max(0, Number(st.min_order_amount) || 0),
+            max_discount: st.discount_type === 'free_item'
+              ? Math.max(0, Number(st.free_item_price ?? st.discount_value) || 0)
+              : st.discount_type === 'percentage'
+                ? Math.max(0, Number(st.max_discount) || 0)
+                : 0,
+            ...(st.discount_type === 'free_item'
+              ? {
+                  free_item_id: st.free_item_id || null,
+                  free_item_name: st.free_item_name || 'Special Dish',
+                  free_item_price: Math.max(0, Number(st.free_item_price ?? st.discount_value) || 0),
+                }
+              : {}),
+          })),
+        },
+      };
+      const res = await fetchWithAuth('/api/staff/customer-ux-settings', {
+        method: 'POST',
+        headers: { 'x-restaurant-id': restaurantId },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || 'Failed to save reward settings');
+      }
+      setRestaurantData(prev => ({
+        ...prev,
+        settings: {
+          ...(prev?.settings || {}),
+          reward_mode: json.reward_mode,
+          spin_wheel_enabled: json.spin_wheel_enabled,
+          game_reward_config: json.game_reward_config,
+        },
+      }));
+      Alert.alert('Saved', 'Customer reward game & mode updated for QR orders.');
+      setRewardModalVisible(false);
+    } catch (e) {
+      Alert.alert('Save Failed', e?.message || 'Could not update reward settings.');
+    } finally {
+      setSavingRewardConfig(false);
     }
   };
 
@@ -422,6 +569,25 @@ export default function AccountScreen({ route }) {
             </TouchableOpacity>
           )}
         </View>
+
+        {isOwner && (
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionTitle}>CUSTOMER RETENTION & REWARDS</Text>
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={openRewardModal}
+            >
+              <View style={[styles.menuIconBg, { backgroundColor: '#fff1f2' }]}>
+                <Ionicons name="game-controller-outline" size={20} color="#d94e34" />
+              </View>
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.menuItemText}>Customer Reward Game</Text>
+                <Text style={styles.menuItemSub}>Off / Spin Wheel / Trap Game, Stage Cap & Lives</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* Support & Help Section */}
         <View style={styles.sectionCard}>
@@ -756,6 +922,349 @@ export default function AccountScreen({ route }) {
                 onPress={handleSaveSettings}
               >
                 {savingSettings ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <Text style={styles.saveBtnText}>Save</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+      {/* Customer Reward Mode & Trap Game Modal (Owner Only) */}
+      <Modal
+        visible={rewardModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setRewardModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { maxHeight: '88%', maxWidth: 440 }]}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <Text style={styles.modalTitle}>Customer Reward Game</Text>
+              <TouchableOpacity onPress={() => setRewardModalVisible(false)} style={{ padding: 4 }}>
+                <Ionicons name="close" size={20} color="#64748b" />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.modalSub}>Control what customers see on live order tracking</Text>
+
+            {loadingRewardConfig ? (
+              <ActivityIndicator color={COLORS.primary} size="large" style={{ marginVertical: 28 }} />
+            ) : (
+              <ScrollView style={{ maxHeight: 430 }} showsVerticalScrollIndicator={false}>
+                <Text style={styles.fieldLabel}>REWARD MODE</Text>
+                <View style={{ flexDirection: 'row', gap: 6, marginBottom: 12 }}>
+                  {[
+                    { key: 'off', label: 'Off' },
+                    { key: 'spin', label: 'Spin Wheel' },
+                    { key: 'game', label: 'Trap Game' },
+                  ].map(opt => {
+                    const active = rewardMode === opt.key;
+                    return (
+                      <TouchableOpacity
+                        key={opt.key}
+                        onPress={() => setRewardMode(opt.key)}
+                        style={{
+                          flex: 1,
+                          paddingVertical: 8,
+                          borderRadius: 10,
+                          borderWidth: 1,
+                          borderColor: active ? '#d94e34' : '#e2e8f0',
+                          backgroundColor: active ? '#fff1f2' : '#f8fafc',
+                          alignItems: 'center',
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#d94e34' : '#475569' }}>
+                          {opt.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                {rewardMode === 'off' && (
+                  <Text style={{ fontSize: 12, color: '#64748b', marginBottom: 12 }}>
+                    Both Lucky Spin Wheel and Trap Runner Game are turned OFF on customer QR tracking pages.
+                  </Text>
+                )}
+
+                {rewardMode === 'spin' && (
+                  <Text style={{ fontSize: 12, color: '#64748b', marginBottom: 12 }}>
+                    Customers see the Lucky Spin Wheel. Edit spin slices anytime from Web Dashboard Offers Settings.
+                  </Text>
+                )}
+
+                {rewardMode === 'game' && (
+                  <View>
+                    {rewardAnalytics && (
+                      <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10 }}>
+                        <View style={{ flex: 1, backgroundColor: '#f8fafc', padding: 8, borderRadius: 8 }}>
+                          <Text style={{ fontSize: 9, color: '#64748b', fontWeight: '700' }}>PLAYS</Text>
+                          <Text style={{ fontSize: 13, color: '#0f172a', fontWeight: '800' }}>{rewardAnalytics.totalRuns}</Text>
+                        </View>
+                        <View style={{ flex: 1, backgroundColor: '#fffbeb', padding: 8, borderRadius: 8 }}>
+                          <Text style={{ fontSize: 9, color: '#b45309', fontWeight: '700' }}>CLEARS</Text>
+                          <Text style={{ fontSize: 13, color: '#78350f', fontWeight: '800' }}>{rewardAnalytics.masterClears}</Text>
+                        </View>
+                        <View style={{ flex: 1, backgroundColor: '#ecfdf5', padding: 8, borderRadius: 8 }}>
+                          <Text style={{ fontSize: 9, color: '#047857', fontWeight: '700' }}>REDEEM</Text>
+                          <Text style={{ fontSize: 13, color: '#065f46', fontWeight: '800' }}>{rewardAnalytics.redeemedVouchers}</Text>
+                        </View>
+                        <View style={{ flex: 1.3, backgroundColor: '#eef2ff', padding: 8, borderRadius: 8 }}>
+                          <Text style={{ fontSize: 9, color: '#4338ca', fontWeight: '700' }}>EXTRA SALES</Text>
+                          <Text style={{ fontSize: 13, color: '#312e81', fontWeight: '800' }}>
+                            ₹{Math.round(rewardAnalytics.extraRevenueTotal || 0)} ({rewardAnalytics.extraOrdersCount || 0})
+                          </Text>
+                        </View>
+                      </View>
+                    )}
+
+                    <Text style={styles.fieldLabel}>FINAL STAGE CAP (2–8)</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+                      <TouchableOpacity
+                        onPress={() => handleMobileFinalStageChange(-1)}
+                        style={{ paddingHorizontal: 14, paddingVertical: 6, borderRadius: 8, backgroundColor: '#f1f5f9' }}
+                      >
+                        <Text style={{ fontWeight: '800', fontSize: 16 }}>-</Text>
+                      </TouchableOpacity>
+                      <Text style={{ fontWeight: '800', fontSize: 14, color: '#0f172a' }}>
+                        {gameFinalStage} Stages (Hard Stop)
+                      </Text>
+                      <TouchableOpacity
+                        onPress={() => handleMobileFinalStageChange(1)}
+                        style={{ paddingHorizontal: 14, paddingVertical: 6, borderRadius: 8, backgroundColor: '#f1f5f9' }}
+                      >
+                        <Text style={{ fontWeight: '800', fontSize: 16 }}>+</Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.fieldLabel}>MIN ORDER (₹)</Text>
+                        <TextInput
+                          style={styles.input}
+                          value={gameMinOrder}
+                          onChangeText={setGameMinOrder}
+                          keyboardType="numeric"
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.fieldLabel}>LIVES (3-25)</Text>
+                        <TextInput
+                          style={styles.input}
+                          value={gameMaxLives}
+                          onChangeText={setGameMaxLives}
+                          keyboardType="numeric"
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.fieldLabel}>EXPIRY (1=TODAY)</Text>
+                        <TextInput
+                          style={styles.input}
+                          value={gameExpiryDays}
+                          onChangeText={setGameExpiryDays}
+                          keyboardType="numeric"
+                        />
+                      </View>
+                    </View>
+
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.fieldLabel}>RELOAD ORDER ₹ (0=OFF)</Text>
+                        <TextInput
+                          style={styles.input}
+                          value={gameReloadMinOrder}
+                          onChangeText={setGameReloadMinOrder}
+                          keyboardType="numeric"
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.fieldLabel}>+EXTRA LIVES</Text>
+                        <TextInput
+                          style={styles.input}
+                          value={gameReloadLives}
+                          onChangeText={setGameReloadLives}
+                          keyboardType="numeric"
+                        />
+                      </View>
+                    </View>
+
+                    <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', marginBottom: 10 }}>
+                      <TouchableOpacity
+                        onPress={() => setGameDifficulty(d => (d === 'hard' ? 'extreme' : 'hard'))}
+                        style={{
+                          flex: 1,
+                          paddingVertical: 8,
+                          paddingHorizontal: 10,
+                          borderRadius: 8,
+                          backgroundColor: gameDifficulty === 'extreme' ? '#fee2e2' : '#f1f5f9',
+                          borderWidth: 1,
+                          borderColor: gameDifficulty === 'extreme' ? '#ef4444' : '#cbd5e1',
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#0f172a', textAlign: 'center' }}>
+                          Mode: {gameDifficulty === 'extreme' ? 'Extreme' : 'Hard'}
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => setGameSameTableRedeem(v => !v)}
+                        style={{
+                          flex: 1.3,
+                          paddingVertical: 8,
+                          paddingHorizontal: 10,
+                          borderRadius: 8,
+                          backgroundColor: gameSameTableRedeem ? '#dcfce7' : '#f1f5f9',
+                          borderWidth: 1,
+                          borderColor: gameSameTableRedeem ? '#16a34a' : '#cbd5e1',
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#0f172a', textAlign: 'center' }}>
+                          {gameSameTableRedeem ? 'Redeem: Same Table Now' : 'Redeem: Next Order Only'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    <Text style={styles.fieldLabel}>STAGE REWARD VALUES</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingBottom: 4 }}>
+                      <Text style={{ fontSize: 9, fontWeight: '800', color: '#64748b', width: 34 }}>STAGE</Text>
+                      <Text style={{ fontSize: 9, fontWeight: '800', color: '#64748b', width: 38 }}>TYPE</Text>
+                      <Text style={{ fontSize: 9, fontWeight: '800', color: '#64748b', flex: 1.3 }}>VALUE / DISH</Text>
+                      <Text style={{ fontSize: 9, fontWeight: '800', color: '#64748b', flex: 1 }}>MIN BILL ₹</Text>
+                    </View>
+                    {gameStages.map((st, idx) => (
+                      <View
+                        key={st.stage}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 6,
+                          marginBottom: 8,
+                          backgroundColor: '#f8fafc',
+                          padding: 8,
+                          borderRadius: 8,
+                          borderWidth: 1,
+                          borderColor: st.stage === gameFinalStage ? '#f59e0b' : '#e2e8f0',
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '800', width: 34, color: '#0f172a' }}>
+                          S{st.stage}{st.stage === gameFinalStage ? '*' : ''}
+                        </Text>
+                        <TouchableOpacity
+                          onPress={() => {
+                            setGameStages(prev => prev.map((item, i) => {
+                              if (i !== idx) return item;
+                              const nextType = item.discount_type === 'flat' ? 'percentage' : item.discount_type === 'percentage' ? 'free_item' : 'flat';
+                              if (nextType === 'free_item') {
+                                const firstDish = rewardMenuItems[0];
+                                const dishName = firstDish?.name || item.free_item_name || 'Special Dish';
+                                const dishPrice = Math.max(0, Math.round(Number(firstDish?.price ?? item.free_item_price ?? 99)));
+                                return {
+                                  ...item,
+                                  discount_type: 'free_item',
+                                  free_item_id: firstDish?.id || null,
+                                  free_item_name: dishName,
+                                  free_item_price: dishPrice,
+                                  discount_value: dishPrice,
+                                  label: `Free ${dishName}`,
+                                };
+                              }
+                              const safeVal = Math.max(1, Number(item.discount_value) || (nextType === 'flat' ? 20 : 10));
+                              return {
+                                ...item,
+                                discount_type: nextType,
+                                discount_value: safeVal,
+                                free_item_id: null,
+                                free_item_name: null,
+                                free_item_price: 0,
+                                label: nextType === 'flat' ? `₹${safeVal} OFF Next Order` : `${safeVal}% OFF Next Order`,
+                              };
+                            }));
+                          }}
+                          style={{ paddingHorizontal: 8, paddingVertical: 5, borderRadius: 6, backgroundColor: st.discount_type === 'free_item' ? '#dcfce7' : '#e2e8f0' }}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: '800', color: st.discount_type === 'free_item' ? '#166534' : '#0f172a' }}>
+                            {st.discount_type === 'free_item' ? 'Free' : st.discount_type === 'flat' ? '₹' : '%'}
+                          </Text>
+                        </TouchableOpacity>
+                        {st.discount_type === 'free_item' ? (
+                          rewardMenuItems.length > 0 ? (
+                            <TouchableOpacity
+                              onPress={() => {
+                                const curIdx = rewardMenuItems.findIndex(m => m.id === st.free_item_id);
+                                const nextDish = rewardMenuItems[(curIdx + 1) % rewardMenuItems.length];
+                                const dPrice = Math.max(0, Math.round(Number(nextDish?.price || 0)));
+                                setGameStages(prev => prev.map((item, i) => (
+                                  i === idx
+                                    ? {
+                                        ...item,
+                                        free_item_id: nextDish.id,
+                                        free_item_name: nextDish.name,
+                                        free_item_price: dPrice,
+                                        discount_value: dPrice,
+                                        label: `Free ${nextDish.name}`,
+                                      }
+                                    : item
+                                )));
+                              }}
+                              style={{ flex: 1.5, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 6, backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#86efac' }}
+                            >
+                              <Text numberOfLines={1} style={{ fontSize: 11, fontWeight: '700', color: '#065f46' }}>
+                                {st.free_item_name || 'Tap to pick dish'}
+                              </Text>
+                            </TouchableOpacity>
+                          ) : (
+                            <TextInput
+                              style={[styles.input, { flex: 1.5, marginBottom: 0, paddingVertical: 5 }]}
+                              value={st.free_item_name || ''}
+                              onChangeText={(txt) => {
+                                setGameStages(prev => prev.map((item, i) => (
+                                  i === idx ? { ...item, free_item_name: txt, label: txt.trim() ? `Free ${txt.trim()}` : 'Free Dish' } : item
+                                )));
+                              }}
+                              placeholder="Dish Name"
+                            />
+                          )
+                        ) : (
+                          <TextInput
+                            style={[styles.input, { flex: 1, marginBottom: 0, paddingVertical: 5 }]}
+                            value={String(st.discount_value)}
+                            keyboardType="numeric"
+                            onChangeText={(txt) => {
+                              const val = Math.max(0, Number(txt) || 0);
+                              setGameStages(prev => prev.map((item, i) => (
+                                i === idx ? { ...item, discount_value: val, label: item.discount_type === 'flat' ? `₹${val} OFF Next Order` : `${val}% OFF Next Order` } : item
+                              )));
+                            }}
+                            placeholder="Val"
+                          />
+                        )}
+                        <TextInput
+                          style={[styles.input, { flex: 1, marginBottom: 0, paddingVertical: 5 }]}
+                          value={String(st.min_order_amount)}
+                          keyboardType="numeric"
+                          onChangeText={(txt) => {
+                            const minVal = Math.max(0, Number(txt) || 0);
+                            setGameStages(prev => prev.map((item, i) => (i === idx ? { ...item, min_order_amount: minVal } : item)));
+                          }}
+                          placeholder="Min ₹"
+                        />
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </ScrollView>
+            )}
+
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 14 }}>
+              <TouchableOpacity onPress={() => setRewardModalVisible(false)} style={styles.cancelBtn}>
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.saveBtn}
+                disabled={savingRewardConfig || loadingRewardConfig}
+                onPress={handleSaveRewardConfig}
+              >
+                {savingRewardConfig ? (
                   <ActivityIndicator size="small" color="#fff" />
                 ) : (
                   <Text style={styles.saveBtnText}>Save</Text>

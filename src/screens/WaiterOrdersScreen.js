@@ -368,6 +368,23 @@ export default function WaiterOrdersScreen({ route }) {
 
         <Text style={styles.itemsSummary} numberOfLines={2}>{getItemsSummaryText(items)}</Text>
 
+        {(() => {
+          const freeRewardItems = items.filter(it => String(it?.notes || '').includes('FREE REWARD'));
+          if (freeRewardItems.length === 0 && !String(item?.special_instructions || '').includes('FREE REWARD')) {
+            return null;
+          }
+          const rewardSummary = freeRewardItems.length > 0
+            ? freeRewardItems.map(f => `${f.quantity || 1}x ${f.menu_item_name}`).join(', ')
+            : 'Free Dish Reward';
+          return (
+            <View style={{ backgroundColor: '#dcfce7', borderColor: '#16a34a', borderWidth: 1, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, marginTop: 6, alignSelf: 'flex-start' }}>
+              <Text style={{ fontSize: 11, fontWeight: '800', color: '#166534' }}>
+                FREE DISH ({tableName}): {rewardSummary}
+              </Text>
+            </View>
+          );
+        })()}
+
         <View style={styles.cardFooter}>
           <Text style={styles.timeAgo}>{timeAgo(item.created_at)}</Text>
 

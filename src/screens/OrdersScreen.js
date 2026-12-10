@@ -863,6 +863,11 @@ export default function OrdersScreen({ route }) {
           const rawInst = item.special_instructions || (item.batches && item.batches[0]?.special_instructions) || '';
           const cleanInst = rawInst
             .replace(/^\[Batch #\d+\]:\s*/, '')
+            .replace(/\[FREE REWARD:[^\]]*\]/gi, '')
+            .replace(/\[GAME REWARD:[^\]]*\]/gi, '')
+            .replace(/FREE GAME REWARD\s*\([^)]*\):[^|]*/gi, '')
+            .replace(/FREE REWARD\s*\([^)]*\)/gi, '')
+            .replace(/^[|\s]+|[|\s]+$/g, '')
             .split('\n')[0]
             .trim();
           if (cleanInst && !cleanInst.startsWith('[CANCELLED]')) {
@@ -1157,6 +1162,11 @@ export default function OrdersScreen({ route }) {
                       .replace(/^\[Batch #\d+\]:\s*/gi, '')
                       .replace(/\[CANCELLED\].*/gi, '')
                       .replace(/PROMO OFFER:.*/gi, '')
+                      .replace(/\[FREE REWARD:[^\]]*\]/gi, '')
+                      .replace(/\[GAME REWARD:[^\]]*\]/gi, '')
+                      .replace(/FREE GAME REWARD\s*\([^)]*\):[^|]*/gi, '')
+                      .replace(/FREE REWARD\s*\([^)]*\)/gi, '')
+                      .replace(/^[|\s]+|[|\s]+$/g, '')
                       .trim();
                     if (cleaned && !parts.includes(cleaned)) parts.push(cleaned);
                   };

@@ -633,7 +633,16 @@ export default function KitchenScreen({ route }) {
               <View style={[styles.vegDot, { backgroundColor: it.is_veg === false ? '#ef4444' : '#22c55e' }]} />
               <Text style={styles.itemQty}>{it.quantity || 1}x</Text>
               <Text style={styles.itemName}>{it.menu_item_name || it.name || it.item_name || 'Item'}</Text>
-              {it.notes ? <Text style={styles.itemNotes}>({it.notes})</Text> : null}
+              {it.notes ? (
+                <Text style={[
+                  styles.itemNotes,
+                  String(it.notes).includes('FREE REWARD')
+                    ? { color: '#059669', fontStyle: 'normal', fontWeight: '800', backgroundColor: '#dcfce7', paddingHorizontal: 6, paddingVertical: 1, borderRadius: 6 }
+                    : null
+                ]}>
+                  ({it.notes})
+                </Text>
+              ) : null}
             </View>
           ))}
         </View>
@@ -647,6 +656,11 @@ export default function KitchenScreen({ route }) {
               .replace(/^\[Batch #\d+\]:\s*/gi, '')
               .replace(/\[CANCELLED\].*/gi, '')
               .replace(/PROMO OFFER:.*/gi, '')
+              .replace(/\[FREE REWARD:[^\]]*\]/gi, '')
+              .replace(/\[GAME REWARD:[^\]]*\]/gi, '')
+              .replace(/FREE GAME REWARD\s*\([^)]*\):[^|]*/gi, '')
+              .replace(/FREE REWARD\s*\([^)]*\)/gi, '')
+              .replace(/^[|\s]+|[|\s]+$/g, '')
               .trim();
             if (cleaned && !parts.includes(cleaned)) parts.push(cleaned);
           };
