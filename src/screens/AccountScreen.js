@@ -577,8 +577,8 @@ export default function AccountScreen({ route }) {
               style={styles.menuItem}
               onPress={openRewardModal}
             >
-              <View style={[styles.menuIconBg, { backgroundColor: '#fff1f2' }]}>
-                <Ionicons name="game-controller-outline" size={20} color="#d94e34" />
+              <View style={[styles.menuIconBg, { backgroundColor: '#ecfdf5' }]}>
+                <Ionicons name="game-controller-outline" size={20} color={COLORS.primary} />
               </View>
               <View style={{ flex: 1, marginLeft: 12 }}>
                 <Text style={styles.menuItemText}>Customer Reward Game</Text>
@@ -969,12 +969,12 @@ export default function AccountScreen({ route }) {
                           paddingVertical: 8,
                           borderRadius: 10,
                           borderWidth: 1,
-                          borderColor: active ? '#d94e34' : '#e2e8f0',
-                          backgroundColor: active ? '#fff1f2' : '#f8fafc',
+                          borderColor: active ? COLORS.primary : '#e2e8f0',
+                          backgroundColor: active ? COLORS.primaryLight : COLORS.surfaceSecondary,
                           alignItems: 'center',
                         }}
                       >
-                        <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#d94e34' : '#475569' }}>
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: active ? COLORS.primaryDark : '#475569' }}>
                           {opt.label}
                         </Text>
                       </TouchableOpacity>
@@ -998,21 +998,21 @@ export default function AccountScreen({ route }) {
                   <View>
                     {rewardAnalytics && (
                       <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10 }}>
-                        <View style={{ flex: 1, backgroundColor: '#f8fafc', padding: 8, borderRadius: 8 }}>
-                          <Text style={{ fontSize: 9, color: '#64748b', fontWeight: '700' }}>PLAYS</Text>
-                          <Text style={{ fontSize: 13, color: '#0f172a', fontWeight: '800' }}>{rewardAnalytics.totalRuns}</Text>
+                        <View style={{ flex: 1, backgroundColor: COLORS.surfaceSecondary, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: '#e2e8f0' }}>
+                          <Text style={{ fontSize: 9, color: COLORS.textSecondary, fontWeight: '700' }}>PLAYS</Text>
+                          <Text style={{ fontSize: 13, color: COLORS.textPrimary, fontWeight: '800' }}>{rewardAnalytics.totalRuns}</Text>
                         </View>
-                        <View style={{ flex: 1, backgroundColor: '#fffbeb', padding: 8, borderRadius: 8 }}>
-                          <Text style={{ fontSize: 9, color: '#b45309', fontWeight: '700' }}>CLEARS</Text>
-                          <Text style={{ fontSize: 13, color: '#78350f', fontWeight: '800' }}>{rewardAnalytics.masterClears}</Text>
+                        <View style={{ flex: 1, backgroundColor: COLORS.surfaceSecondary, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: '#e2e8f0' }}>
+                          <Text style={{ fontSize: 9, color: COLORS.textSecondary, fontWeight: '700' }}>CLEARS</Text>
+                          <Text style={{ fontSize: 13, color: COLORS.textPrimary, fontWeight: '800' }}>{rewardAnalytics.masterClears}</Text>
                         </View>
-                        <View style={{ flex: 1, backgroundColor: '#ecfdf5', padding: 8, borderRadius: 8 }}>
-                          <Text style={{ fontSize: 9, color: '#047857', fontWeight: '700' }}>REDEEM</Text>
+                        <View style={{ flex: 1, backgroundColor: '#ecfdf5', padding: 8, borderRadius: 8, borderWidth: 1, borderColor: '#a7f3d0' }}>
+                          <Text style={{ fontSize: 9, color: COLORS.primaryDark, fontWeight: '700' }}>REDEEM</Text>
                           <Text style={{ fontSize: 13, color: '#065f46', fontWeight: '800' }}>{rewardAnalytics.redeemedVouchers}</Text>
                         </View>
-                        <View style={{ flex: 1.3, backgroundColor: '#eef2ff', padding: 8, borderRadius: 8 }}>
-                          <Text style={{ fontSize: 9, color: '#4338ca', fontWeight: '700' }}>EXTRA SALES</Text>
-                          <Text style={{ fontSize: 13, color: '#312e81', fontWeight: '800' }}>
+                        <View style={{ flex: 1.3, backgroundColor: '#ecfdf5', padding: 8, borderRadius: 8, borderWidth: 1, borderColor: '#6ee7b7' }}>
+                          <Text style={{ fontSize: 9, color: COLORS.primaryDark, fontWeight: '700' }}>EXTRA SALES</Text>
+                          <Text style={{ fontSize: 13, color: '#065f46', fontWeight: '800' }}>
                             ₹{Math.round(rewardAnalytics.extraRevenueTotal || 0)} ({rewardAnalytics.extraOrdersCount || 0})
                           </Text>
                         </View>
@@ -1139,14 +1139,14 @@ export default function AccountScreen({ route }) {
                           alignItems: 'center',
                           gap: 6,
                           marginBottom: 8,
-                          backgroundColor: '#f8fafc',
+                          backgroundColor: st.stage === gameFinalStage ? '#ecfdf5' : COLORS.surfaceSecondary,
                           padding: 8,
                           borderRadius: 8,
                           borderWidth: 1,
-                          borderColor: st.stage === gameFinalStage ? '#f59e0b' : '#e2e8f0',
+                          borderColor: st.stage === gameFinalStage ? COLORS.primary : '#e2e8f0',
                         }}
                       >
-                        <Text style={{ fontSize: 11, fontWeight: '800', width: 34, color: '#0f172a' }}>
+                        <Text style={{ fontSize: 11, fontWeight: '800', width: 34, color: st.stage === gameFinalStage ? COLORS.primaryDark : '#0f172a' }}>
                           S{st.stage}{st.stage === gameFinalStage ? '*' : ''}
                         </Text>
                         <TouchableOpacity
@@ -1227,12 +1227,24 @@ export default function AccountScreen({ route }) {
                         ) : (
                           <TextInput
                             style={[styles.input, { flex: 1, marginBottom: 0, paddingVertical: 5 }]}
-                            value={String(st.discount_value)}
+                            value={String(st.discount_value ?? '')}
                             keyboardType="numeric"
                             onChangeText={(txt) => {
-                              const val = Math.max(0, Number(txt) || 0);
+                              const clean = txt.replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '');
+                              const val = clean === '' ? '' : Number(clean);
                               setGameStages(prev => prev.map((item, i) => (
-                                i === idx ? { ...item, discount_value: val, label: item.discount_type === 'flat' ? `₹${val} OFF Next Order` : `${val}% OFF Next Order` } : item
+                                i === idx
+                                  ? {
+                                      ...item,
+                                      discount_value: val,
+                                      label:
+                                        val === ''
+                                          ? item.label
+                                          : item.discount_type === 'flat'
+                                            ? `₹${val} OFF Next Order`
+                                            : `${val}% OFF Next Order`,
+                                    }
+                                  : item
                               )));
                             }}
                             placeholder="Val"
@@ -1240,10 +1252,11 @@ export default function AccountScreen({ route }) {
                         )}
                         <TextInput
                           style={[styles.input, { flex: 1, marginBottom: 0, paddingVertical: 5 }]}
-                          value={String(st.min_order_amount)}
+                          value={String(st.min_order_amount ?? '')}
                           keyboardType="numeric"
                           onChangeText={(txt) => {
-                            const minVal = Math.max(0, Number(txt) || 0);
+                            const clean = txt.replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '');
+                            const minVal = clean === '' ? '' : Number(clean);
                             setGameStages(prev => prev.map((item, i) => (i === idx ? { ...item, min_order_amount: minVal } : item)));
                           }}
                           placeholder="Min ₹"
