@@ -40,7 +40,14 @@ export default function MenuMobileScreen({ route, navigation }) {
   const [formNewCategoryName, setFormNewCategoryName] = useState('');
   const [formDescription, setFormDescription] = useState('');
   const [formIsVeg, setFormIsVeg] = useState(true);
+  const [formIsJain, setFormIsJain] = useState(false);
+  const [formSpiceLevel, setFormSpiceLevel] = useState('none');
+  const [formAllergens, setFormAllergens] = useState([]);
   const [formVariants, setFormVariants] = useState([]);
+  const [formHasAddons, setFormHasAddons] = useState(false);
+  const [formAddonGroups, setFormAddonGroups] = useState([]);
+  const [dietaryMetaMap, setDietaryMetaMap] = useState({});
+  const [addonGroupsMap, setAddonGroupsMap] = useState({});
   const [formImageUrl, setFormImageUrl] = useState('');
   const [formImageBase64, setFormImageBase64] = useState(null);
   const [savingItem, setSavingItem] = useState(false);
@@ -112,13 +119,25 @@ export default function MenuMobileScreen({ route, navigation }) {
         setMenuItems(itemData || []);
       }
 
-      // 3. Fetch live recipe stock status (for auto-hidden indicator)
+      // 3. Fetch live recipe stock status AND dietary/add-on metadata
       try {
-        const stockRes = await fetchWithAuth(`/api/public/menu-stock?restaurantId=${restaurantId}`);
+        const [stockRes, uxRes] = await Promise.all([
+          fetchWithAuth(`/api/public/menu-stock?restaurantId=${restaurantId}`).catch(() => null),
+          fetchWithAuth(`/api/staff/customer-ux-settings?restaurantId=${restaurantId}`).catch(() => null),
+        ]);
         if (stockRes?.ok) {
           const stockJson = await stockRes.json().catch(() => ({}));
           if (stockJson?.menuStockMap) {
             setRecipeStockMap(stockJson.menuStockMap);
+          }
+        }
+        if (uxRes?.ok) {
+          const uxJson = await uxRes.json().catch(() => ({}));
+          if (uxJson?.menu_dietary_meta && typeof uxJson.menu_dietary_meta === 'object') {
+            setDietaryMetaMap(uxJson.menu_dietary_meta);
+          }
+          if (uxJson?.menu_addons && typeof uxJson.menu_addons === 'object') {
+            setAddonGroupsMap(uxJson.menu_addons);
           }
         }
       } catch (_) {}
@@ -319,6 +338,13 @@ export default function MenuMobileScreen({ route, navigation }) {
       setFormNewCategoryName('');
       setFormDescription(item.description || '');
       setFormIsVeg(item.is_veg !== false);
+      const dMeta = dietaryMetaMap?.[item.id] || {};
+      setFormIsJain(Boolean(item.is_veg !== false && dMeta.is_jain));
+      setFormSpiceLevel(dMeta.spice_level || 'none');
+      setFormAllergens(Array.isArray(dMeta.allergens) ? dMeta.allergens : []);
+      const existingAddons = Array.isArray(addonGroupsMap?.[item.id]) ? addonGroupsMap[item.id] : [];
+      setFormHasAddons(existingAddons.length > 0);
+      setFormAddonGroups(existingAddons);
       setFormImageUrl(item.image_url || '');
       setFormImageBase64(null);
       const vars = item.menu_item_variants || item.variants || [];
@@ -330,6 +356,11 @@ export default function MenuMobileScreen({ route, navigation }) {
       setFormNewCategoryName('');
       setFormDescription('');
       setFormIsVeg(true);
+      setFormIsJain(false);
+      setFormSpiceLevel('none');
+      setFormAllergens([]);
+      setFormHasAddons(false);
+      setFormAddonGroups([]);
       setFormImageUrl('');
       setFormImageBase64(null);
       setFormVariants([]);
@@ -407,7 +438,7 @@ export default function MenuMobileScreen({ route, navigation }) {
         itemId = created.id;
       }
 
-      // Handle Variants (e.g. Half / Full)
+      // Handle Variants + Dietary Flags + Add-ons
       if (itemId) {
         await supabase.from('menu_item_variants').delete().eq('menu_item_id', itemId);
         if (formVariants.length > 0) {
@@ -422,6 +453,40 @@ export default function MenuMobileScreen({ route, navigation }) {
             await supabase.from('menu_item_variants').insert(variantsToInsert);
           }
         }
+
+        const cleanAddons = formHasAddons
+          ? formAddonGroups
+              .map(g => ({
+                ...g,
+                options: (g.options || []).filter(opt => String(opt.name || '').trim().length > 0),
+              }))
+              .filter(g => g.options.length > 0)
+          : [];
+
+        await Promise.all([
+          fetchWithAuth('/api/staff/customer-ux-settings', {
+            method: 'POST',
+            body: JSON.stringify({
+              type: 'menu_dietary_meta',
+              restaurantId,
+              menuItemId: itemId,
+              dietaryMeta: {
+                is_jain: formIsVeg ? formIsJain : false,
+                spice_level: formSpiceLevel || 'none',
+                allergens: formAllergens,
+              },
+            }),
+          }).catch(() => {}),
+          fetchWithAuth('/api/staff/customer-ux-settings', {
+            method: 'POST',
+            body: JSON.stringify({
+              type: 'menu_addons',
+              restaurantId,
+              menuItemId: itemId,
+              addonGroups: cleanAddons,
+            }),
+          }).catch(() => {}),
+        ]);
       }
 
       Alert.alert('Success', `Dish "${itemPayload.name}" saved successfully!`);
@@ -827,6 +892,9 @@ export default function MenuMobileScreen({ route, navigation }) {
 
   const renderItem = ({ item }) => {
     const variants = item.menu_item_variants || item.variants || [];
+    const dMeta = dietaryMetaMap?.[item.id] || {};
+    const itemAddonGroups = Array.isArray(addonGroupsMap?.[item.id]) ? addonGroupsMap[item.id] : [];
+    const addonsCount = itemAddonGroups.reduce((sum, g) => sum + (g.options?.length || 0), 0);
     const isUpdating = updatingItemId === item.id;
     const rStock = recipeStockMap[item.id];
     const isRecipeOut = Boolean(
@@ -901,6 +969,36 @@ export default function MenuMobileScreen({ route, navigation }) {
                   <View style={styles.variantTag}>
                     <Ionicons name="layers-outline" size={12} color="#059669" />
                     <Text style={styles.variantTagText}>{variants.length} Variants</Text>
+                  </View>
+                )}
+
+                {item.is_veg !== false && dMeta.is_jain && (
+                  <View style={[styles.dietTag, { backgroundColor: '#f0fdfa', borderColor: '#99f6e4' }]}>
+                    <Text style={[styles.dietTagText, { color: '#0f766e' }]}>JAIN</Text>
+                  </View>
+                )}
+
+                {dMeta.spice_level && dMeta.spice_level !== 'none' && (
+                  <View style={[
+                    styles.dietTag,
+                    dMeta.spice_level === 'hot'
+                      ? { backgroundColor: '#fef2f2', borderColor: '#fecaca' }
+                      : dMeta.spice_level === 'medium'
+                      ? { backgroundColor: '#fff7ed', borderColor: '#fed7aa' }
+                      : { backgroundColor: '#fffbeb', borderColor: '#fde68a' }
+                  ]}>
+                    <Text style={[
+                      styles.dietTagText,
+                      { color: dMeta.spice_level === 'hot' ? '#dc2626' : dMeta.spice_level === 'medium' ? '#ea580c' : '#d97706' }
+                    ]}>
+                      {dMeta.spice_level.toUpperCase()}
+                    </Text>
+                  </View>
+                )}
+
+                {addonsCount > 0 && (
+                  <View style={[styles.dietTag, { backgroundColor: '#eef2ff', borderColor: '#c7d2fe' }]}>
+                    <Text style={[styles.dietTagText, { color: '#4338ca' }]}>+{addonsCount} TOPPINGS</Text>
                   </View>
                 )}
 
@@ -1135,6 +1233,62 @@ export default function MenuMobileScreen({ route, navigation }) {
                     </View>
                   )}
 
+                  {/* Dietary Flags & Add-on Toppings Summary */}
+                  {(() => {
+                    const sMeta = dietaryMetaMap?.[selectedItem.id] || {};
+                    const sAddons = Array.isArray(addonGroupsMap?.[selectedItem.id]) ? addonGroupsMap[selectedItem.id] : [];
+                    const hasDietInfo = Boolean(
+                      (selectedItem.is_veg !== false && sMeta.is_jain) ||
+                      (sMeta.spice_level && sMeta.spice_level !== 'none') ||
+                      (Array.isArray(sMeta.allergens) && sMeta.allergens.length > 0)
+                    );
+                    return (
+                      <>
+                        {hasDietInfo && (
+                          <View style={styles.detailSection}>
+                            <Text style={styles.sectionLabel}>DIETARY & ALLERGENS</Text>
+                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                              {selectedItem.is_veg !== false && sMeta.is_jain && (
+                                <View style={[styles.dietTag, { backgroundColor: '#f0fdfa', borderColor: '#99f6e4' }]}>
+                                  <Text style={[styles.dietTagText, { color: '#0f766e' }]}>JAIN AVAILABLE</Text>
+                                </View>
+                              )}
+                              {sMeta.spice_level && sMeta.spice_level !== 'none' && (
+                                <View style={[styles.dietTag, { backgroundColor: '#fff7ed', borderColor: '#fed7aa' }]}>
+                                  <Text style={[styles.dietTagText, { color: '#c2410c' }]}>
+                                    SPICE: {String(sMeta.spice_level).toUpperCase()}
+                                  </Text>
+                                </View>
+                              )}
+                              {Array.isArray(sMeta.allergens) && sMeta.allergens.length > 0 && (
+                                <View style={[styles.dietTag, { backgroundColor: '#fef3c7', borderColor: '#fcd34d' }]}>
+                                  <Text style={[styles.dietTagText, { color: '#92400e' }]}>
+                                    CONTAINS: {sMeta.allergens.join(', ')}
+                                  </Text>
+                                </View>
+                              )}
+                            </View>
+                          </View>
+                        )}
+                        {sAddons.length > 0 && (
+                          <View style={styles.detailSection}>
+                            <Text style={styles.sectionLabel}>ADD-ON TOPPINGS & EXTRAS</Text>
+                            {sAddons.map((grp, gi) => (
+                              <View key={grp.id || gi} style={{ marginTop: 4 }}>
+                                {(grp.options || []).map((opt, oi) => (
+                                  <View key={opt.id || oi} style={styles.variantItem}>
+                                    <Text style={styles.variantName}>{opt.name}</Text>
+                                    <Text style={styles.variantPrice}>+{formatCurrency(opt.price || 0)}</Text>
+                                  </View>
+                                ))}
+                              </View>
+                            ))}
+                          </View>
+                        )}
+                      </>
+                    );
+                  })()}
+
                   {/* Stock Toggle Action */}
                   <TouchableOpacity
                     style={[
@@ -1258,7 +1412,11 @@ export default function MenuMobileScreen({ route, navigation }) {
                 <View style={{ flex: 1, justifyContent: 'center', paddingTop: 16 }}>
                   <TouchableOpacity
                     style={[styles.vegToggleBtn, formIsVeg ? styles.vegToggleActive : styles.nonVegToggleActive]}
-                    onPress={() => setFormIsVeg(!formIsVeg)}
+                    onPress={() => {
+                      const nextVeg = !formIsVeg;
+                      setFormIsVeg(nextVeg);
+                      if (!nextVeg) setFormIsJain(false);
+                    }}
                   >
                     <View style={[styles.vegBadge, formIsVeg ? styles.vegBorder : styles.nonVegBorder]}>
                       <View style={[styles.vegDot, formIsVeg ? styles.vegDotColor : styles.nonVegDotColor]} />
@@ -1342,6 +1500,193 @@ export default function MenuMobileScreen({ route, navigation }) {
                   </TouchableOpacity>
                 </View>
               ))}
+
+              {/* Dietary, Jain, Spice & Allergen Flags */}
+              <View style={{ marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#e2e8f0' }}>
+                <Text style={styles.inputLabel}>Dietary, Spice & Allergen Flags</Text>
+
+                {formIsVeg && (
+                  <TouchableOpacity
+                    style={[
+                      styles.vegToggleBtn,
+                      { marginBottom: 10 },
+                      formIsJain ? { backgroundColor: '#f0fdfa', borderColor: '#5eead4' } : { backgroundColor: '#f8fafc', borderColor: '#e2e8f0' }
+                    ]}
+                    onPress={() => setFormIsJain(!formIsJain)}
+                  >
+                    <Ionicons name={formIsJain ? 'checkbox' : 'square-outline'} size={18} color={formIsJain ? '#0f766e' : '#64748b'} />
+                    <Text style={[styles.vegToggleText, { color: formIsJain ? '#0f766e' : '#475569' }]}>
+                      JAIN AVAILABLE (No Onion / Garlic)
+                    </Text>
+                  </TouchableOpacity>
+                )}
+
+                <Text style={[styles.inputLabel, { marginTop: 2 }]}>Spice Level</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                  {[
+                    { id: 'none', label: 'Regular' },
+                    { id: 'mild', label: 'Mild' },
+                    { id: 'medium', label: 'Medium' },
+                    { id: 'hot', label: 'Spicy' },
+                  ].map((lvl) => {
+                    const active = formSpiceLevel === lvl.id;
+                    return (
+                      <TouchableOpacity
+                        key={lvl.id}
+                        style={[
+                          styles.catSelectChip,
+                          active && { backgroundColor: lvl.id === 'hot' ? '#dc2626' : lvl.id === 'medium' ? '#ea580c' : lvl.id === 'mild' ? '#d97706' : '#0f172a', borderWidth: 1, borderColor: 'transparent' }
+                        ]}
+                        onPress={() => setFormSpiceLevel(lvl.id)}
+                      >
+                        <Text style={[styles.catSelectChipText, active && { color: '#ffffff', fontWeight: '700' }]}>
+                          {lvl.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <Text style={[styles.inputLabel, { marginTop: 2 }]}>Allergens (Tap to flag)</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                  {['Dairy', 'Nuts', 'Gluten', 'Soy', 'Egg', 'Sesame', 'Mustard', 'Shellfish'].map((alg) => {
+                    const active = formAllergens.includes(alg);
+                    return (
+                      <TouchableOpacity
+                        key={alg}
+                        style={[
+                          styles.catSelectChip,
+                          active && { backgroundColor: '#fef3c7', borderWidth: 1, borderColor: '#f59e0b' }
+                        ]}
+                        onPress={() =>
+                          setFormAllergens(prev =>
+                            prev.includes(alg) ? prev.filter(a => a !== alg) : [...prev, alg]
+                          )
+                        }
+                      >
+                        <Text style={[styles.catSelectChipText, active && { color: '#92400e', fontWeight: '700' }]}>
+                          {active ? `✓ ${alg}` : alg}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                {/* Add-on Toppings / Extras */}
+                <TouchableOpacity
+                  style={[
+                    styles.vegToggleBtn,
+                    { marginTop: 4 },
+                    formHasAddons ? { backgroundColor: '#eef2ff', borderColor: '#818cf8' } : { backgroundColor: '#f8fafc', borderColor: '#e2e8f0' }
+                  ]}
+                  onPress={() => {
+                    const next = !formHasAddons;
+                    setFormHasAddons(next);
+                    if (next && formAddonGroups.length === 0) {
+                      setFormAddonGroups([{
+                        id: `grp_${Date.now()}`,
+                        title: 'Extra Toppings',
+                        min_select: 0,
+                        max_select: 5,
+                        required: false,
+                        options: [{ id: `opt_${Date.now()}`, name: 'Extra Cheese', price: 30, is_veg: true, is_available: true }]
+                      }]);
+                    }
+                  }}
+                >
+                  <Ionicons name={formHasAddons ? 'checkbox' : 'square-outline'} size={18} color={formHasAddons ? '#4338ca' : '#64748b'} />
+                  <Text style={[styles.vegToggleText, { color: formHasAddons ? '#4338ca' : '#475569' }]}>
+                    ADD-ON TOPPINGS & EXTRAS
+                  </Text>
+                </TouchableOpacity>
+
+                {formHasAddons && (
+                  <View style={{ backgroundColor: '#f8fafc', padding: 10, borderRadius: 10, borderWidth: 1, borderColor: '#e2e8f0', marginTop: 8 }}>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                      {[
+                        { name: 'Extra Cheese', price: 30 },
+                        { name: 'Extra Butter', price: 20 },
+                        { name: 'Boondi Raita', price: 40 },
+                      ].map((preset) => (
+                        <TouchableOpacity
+                          key={preset.name}
+                          style={{ backgroundColor: '#ffffff', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, borderWidth: 1, borderColor: '#a7f3d0' }}
+                          onPress={() => {
+                            const opt = { id: `opt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, name: preset.name, price: preset.price, is_veg: true, is_available: true };
+                            if (formAddonGroups.length === 0) {
+                              setFormAddonGroups([{ id: `grp_${Date.now()}`, title: 'Extra Toppings', min_select: 0, max_select: 5, required: false, options: [opt] }]);
+                              return;
+                            }
+                            const next = [...formAddonGroups];
+                            const exists = (next[0].options || []).some(o => String(o.name || '').toLowerCase() === preset.name.toLowerCase());
+                            if (!exists) {
+                              next[0] = { ...next[0], options: [...(next[0].options || []), opt] };
+                              setFormAddonGroups(next);
+                            }
+                          }}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: '#059669' }}>+ {preset.name} ₹{preset.price}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+
+                    {(formAddonGroups[0]?.options || []).map((opt, oIdx) => (
+                      <View key={opt.id || oIdx} style={{ flexDirection: 'row', gap: 6, marginTop: 6 }}>
+                        <TextInput
+                          style={[styles.textInput, { flex: 1.5 }]}
+                          placeholder="Topping name"
+                          value={opt.name}
+                          onChangeText={(val) => {
+                            const next = [...formAddonGroups];
+                            const opts = [...(next[0]?.options || [])];
+                            opts[oIdx] = { ...opts[oIdx], name: val };
+                            next[0] = { ...next[0], options: opts };
+                            setFormAddonGroups(next);
+                          }}
+                        />
+                        <TextInput
+                          style={[styles.textInput, { flex: 0.9 }]}
+                          placeholder="₹"
+                          keyboardType="numeric"
+                          value={String(opt.price ?? '')}
+                          onChangeText={(val) => {
+                            const next = [...formAddonGroups];
+                            const opts = [...(next[0]?.options || [])];
+                            opts[oIdx] = { ...opts[oIdx], price: Math.max(0, Number(val) || 0) };
+                            next[0] = { ...next[0], options: opts };
+                            setFormAddonGroups(next);
+                          }}
+                        />
+                        <TouchableOpacity
+                          style={{ justifyContent: 'center', paddingHorizontal: 4 }}
+                          onPress={() => {
+                            const next = [...formAddonGroups];
+                            next[0] = { ...next[0], options: (next[0]?.options || []).filter((_, idx) => idx !== oIdx) };
+                            setFormAddonGroups(next);
+                          }}
+                        >
+                          <Ionicons name="trash-outline" size={16} color="#ef4444" />
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+
+                    <TouchableOpacity
+                      style={{ marginTop: 8 }}
+                      onPress={() => {
+                        const baseGrp = formAddonGroups[0] || { id: `grp_${Date.now()}`, title: 'Extra Toppings', min_select: 0, max_select: 5, required: false, options: [] };
+                        const next = formAddonGroups.length > 0 ? [...formAddonGroups] : [baseGrp];
+                        next[0] = {
+                          ...next[0],
+                          options: [...(next[0].options || []), { id: `opt_${Date.now()}`, name: '', price: 25, is_veg: true, is_available: true }]
+                        };
+                        setFormAddonGroups(next);
+                      }}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: '#059669' }}>+ Add Topping Row</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
 
               <TouchableOpacity
                 style={styles.modalSubmitBtn}
@@ -1731,6 +2076,8 @@ const styles = StyleSheet.create({
   itemPrice: { fontSize: 15, fontWeight: '700', color: '#0f172a' },
   variantTag: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#ecfdf5', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
   variantTagText: { fontSize: 10, fontWeight: '700', color: '#059669' },
+  dietTag: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, borderWidth: 1 },
+  dietTagText: { fontSize: 9, fontWeight: '800' },
   statusPill: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
   statusPillAvailable: { backgroundColor: '#ecfdf5' },
   statusPillOut: { backgroundColor: '#fee2e2' },
