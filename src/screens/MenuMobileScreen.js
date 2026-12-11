@@ -29,6 +29,7 @@ export default function MenuMobileScreen({ route, navigation }) {
   const [selectedItem, setSelectedItem] = useState(null);
   const [updatingItemId, setUpdatingItemId] = useState(null);
   const [failedImageIds, setFailedImageIds] = useState({});
+  const [recipeStockMap, setRecipeStockMap] = useState({});
 
   // Add / Edit Item Modal States
   const [showItemModal, setShowItemModal] = useState(false);
@@ -110,6 +111,17 @@ export default function MenuMobileScreen({ route, navigation }) {
       } else {
         setMenuItems(itemData || []);
       }
+
+      // 3. Fetch live recipe stock status (for auto-hidden indicator)
+      try {
+        const stockRes = await fetchWithAuth(`/api/public/menu-stock?restaurantId=${restaurantId}`);
+        if (stockRes?.ok) {
+          const stockJson = await stockRes.json().catch(() => ({}));
+          if (stockJson?.menuStockMap) {
+            setRecipeStockMap(stockJson.menuStockMap);
+          }
+        }
+      } catch (_) {}
     } catch (e) {
       console.log('[MenuMobile] loadMenuData error:', e?.message);
     } finally {
@@ -816,12 +828,17 @@ export default function MenuMobileScreen({ route, navigation }) {
   const renderItem = ({ item }) => {
     const variants = item.menu_item_variants || item.variants || [];
     const isUpdating = updatingItemId === item.id;
+    const rStock = recipeStockMap[item.id];
+    const isRecipeOut = Boolean(
+      rStock && (rStock.isAvailable === false || rStock.inStock === false || Number(rStock.maxServings ?? rStock.maxPortions ?? 9999) <= 0)
+    );
+    const effectivelyUnavailable = item.is_available === false || isRecipeOut;
 
     return (
       <TouchableOpacity
         style={[
           styles.itemCard,
-          !item.is_available && styles.itemCardDisabled
+          effectivelyUnavailable && styles.itemCardDisabled
         ]}
         onPress={() => setSelectedItem(item)}
         activeOpacity={0.7}
@@ -889,13 +906,15 @@ export default function MenuMobileScreen({ route, navigation }) {
 
                 <View style={[
                   styles.statusPill,
-                  item.is_available !== false ? styles.statusPillAvailable : styles.statusPillOut
+                  !effectivelyUnavailable ? styles.statusPillAvailable : styles.statusPillOut
                 ]}>
                   <Text style={[
                     styles.statusPillText,
-                    item.is_available !== false ? styles.statusPillTextAvailable : styles.statusPillTextOut
+                    !effectivelyUnavailable ? styles.statusPillTextAvailable : styles.statusPillTextOut
                   ]}>
-                    {item.is_available !== false ? 'IN STOCK' : 'OUT OF STOCK (86)'}
+                    {isRecipeOut
+                      ? 'AUTO-HIDDEN (STOCK 0)'
+                      : (item.is_available !== false ? 'IN STOCK' : 'HIDDEN (86)')}
                   </Text>
                 </View>
               </View>

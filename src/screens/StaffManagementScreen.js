@@ -9,6 +9,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
 import { fetchWithAuth } from '../lib/apiClient';
 import { COLORS } from '../lib/theme';
+import { getTodayDateString, getDayRangeInTimezone, formatExactTimeOnly } from '../lib/timestamp';
 
 const ROLES = [
   { label: 'Manager', value: 'manager' },
@@ -33,6 +34,15 @@ export default function StaffManagementScreen({ route, navigation }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [visiblePasswords, setVisiblePasswords] = useState({});
+  const [staffAttendanceMap, setStaffAttendanceMap] = useState({});
+  const [staffOrdersMap, setStaffOrdersMap] = useState({});
+  const [activityTotals, setActivityTotals] = useState({
+    punchedIn: 0,
+    checkedOut: 0,
+    ordersToday: 0,
+    topName: '',
+    topOrders: 0,
+  });
 
   // Add Staff Modal
   const [addModalVisible, setAddModalVisible] = useState(false);
@@ -94,6 +104,77 @@ export default function StaffManagementScreen({ route, navigation }) {
     };
   }, [restaurantId]);
 
+  async function loadStaffActivity(staffRows) {
+    if (!restaurantId) return;
+    try {
+      const tz = profile?.restaurants?.settings?.timezone || 'Asia/Kolkata';
+      const todayStr = getTodayDateString(tz);
+      const { startIso, endIso } = getDayRangeInTimezone(todayStr, tz);
+
+      const [attStaffRes, attTodayRes, ordersTodayRes] = await Promise.allSettled([
+        supabase.from('staff_profiles').select('id, profile_id, name').eq('restaurant_id', restaurantId),
+        supabase.from('staff_attendance').select('staff_id, staff_name, punch_in_time, punch_out_time, status').eq('restaurant_id', restaurantId).eq('date', todayStr),
+        supabase.from('orders').select('id, status, order_batches(accepted_by, served_by)').eq('restaurant_id', restaurantId).gte('created_at', startIso).lte('created_at', endIso).neq('status', 'cancelled').limit(250),
+      ]);
+
+      const attStaffRows = attStaffRes.status === 'fulfilled' && !attStaffRes.value.error ? (attStaffRes.value.data || []) : [];
+      const attTodayRows = attTodayRes.status === 'fulfilled' && !attTodayRes.value.error ? (attTodayRes.value.data || []) : [];
+      const ordersRows = ordersTodayRes.status === 'fulfilled' && !ordersTodayRes.value.error ? (ordersTodayRes.value.data || []) : [];
+
+      const attByProfile = {};
+      let punchedIn = 0;
+      let checkedOut = 0;
+
+      (staffRows || []).forEach((st) => {
+        const linked = attStaffRows.find(a => a.profile_id === st.id || a.id === st.id);
+        const rec = attTodayRows.find(a =>
+          a.staff_id === st.id ||
+          (linked?.id && a.staff_id === linked.id) ||
+          (st.full_name && a.staff_name && a.staff_name.trim().toLowerCase() === st.full_name.trim().toLowerCase())
+        );
+        if (rec) {
+          attByProfile[st.id] = rec;
+          if (rec.punch_in_time && !rec.punch_out_time) punchedIn += 1;
+          else if (rec.punch_out_time) checkedOut += 1;
+        }
+      });
+
+      const orderCounts = {};
+      ordersRows.forEach((ord) => {
+        const seen = new Set();
+        (ord.order_batches || []).forEach((b) => {
+          [b?.accepted_by, b?.served_by].forEach((actor) => {
+            const key = typeof actor === 'string' ? actor.trim().toLowerCase() : '';
+            if (key && !seen.has(key)) {
+              seen.add(key);
+              orderCounts[key] = (orderCounts[key] || 0) + 1;
+            }
+          });
+        });
+      });
+
+      let topName = '';
+      let topOrders = 0;
+      Object.entries(orderCounts).forEach(([k, cnt]) => {
+        if (cnt > topOrders) {
+          topOrders = cnt;
+          topName = k;
+        }
+      });
+      const matchedTop = (staffRows || []).find(s => (s.full_name || '').trim().toLowerCase() === topName)?.full_name || topName;
+
+      setStaffAttendanceMap(attByProfile);
+      setStaffOrdersMap(orderCounts);
+      setActivityTotals({
+        punchedIn,
+        checkedOut,
+        ordersToday: ordersRows.length,
+        topName: matchedTop,
+        topOrders,
+      });
+    } catch (_) {}
+  }
+
   async function loadStaff() {
     if (!restaurantId) return;
     setLoading(true);
@@ -104,6 +185,7 @@ export default function StaffManagementScreen({ route, navigation }) {
         const res = await response.json();
         if (res?.success && Array.isArray(res.staff)) {
           setStaff(res.staff);
+          void loadStaffActivity(res.staff);
           setLoading(false);
           setRefreshing(false);
           return;
@@ -142,6 +224,7 @@ export default function StaffManagementScreen({ route, navigation }) {
       }));
 
       setStaff(merged);
+      void loadStaffActivity(merged);
     } catch (e) {
       console.log('[StaffManagementScreen] load error:', e?.message);
     } finally {
@@ -410,6 +493,9 @@ export default function StaffManagementScreen({ route, navigation }) {
 
   function renderStaffItem({ item: st }) {
     const isWaiterRole = st.role === 'waiter' || (st.role === 'supervisor' && st.department === 'waiter');
+    const attToday = staffAttendanceMap[st.id];
+    const staffNameKey = (st.full_name || '').trim().toLowerCase();
+    const staffOrderCount = staffNameKey ? (staffOrdersMap[staffNameKey] || 0) : 0;
     return (
       <View style={styles.staffCard}>
         <View style={styles.cardTop}>
@@ -432,6 +518,30 @@ export default function StaffManagementScreen({ route, navigation }) {
             )}
           </View>
         </View>
+
+        {(attToday || staffOrderCount > 0) && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+            {attToday?.punch_in_time && !attToday?.punch_out_time && (
+              <View style={{ backgroundColor: '#ecfdf5', borderColor: '#a7f3d0', borderWidth: 1, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 }}>
+                <Text style={{ fontSize: 10, fontWeight: '700', color: '#047857' }}>
+                  On Duty · {formatExactTimeOnly(attToday.punch_in_time)}
+                </Text>
+              </View>
+            )}
+            {attToday?.punch_out_time && (
+              <View style={{ backgroundColor: '#f1f5f9', borderColor: '#cbd5e1', borderWidth: 1, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 }}>
+                <Text style={{ fontSize: 10, fontWeight: '700', color: '#475569' }}>Shift Done</Text>
+              </View>
+            )}
+            {staffOrderCount > 0 && (
+              <View style={{ backgroundColor: '#eff6ff', borderColor: '#bfdbfe', borderWidth: 1, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 }}>
+                <Text style={{ fontSize: 10, fontWeight: '700', color: '#1d4ed8' }}>
+                  {staffOrderCount} {staffOrderCount === 1 ? 'order' : 'orders'} today
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
 
         {/* Web-Matching Password Display with Show/Hide Toggle */}
         <View style={styles.passwordRow}>
@@ -606,6 +716,36 @@ export default function StaffManagementScreen({ route, navigation }) {
           data={staff}
           keyExtractor={item => item.id}
           renderItem={renderStaffItem}
+          ListHeaderComponent={() => {
+            const activeCnt = staff.filter(s => s.is_active !== false && s.role !== 'owner').length;
+            const totalNonOwner = staff.filter(s => s.role !== 'owner').length;
+            return (
+              <View style={{ backgroundColor: '#ffffff', borderRadius: 14, padding: 12, marginBottom: 12, borderWidth: 1, borderColor: '#e2e8f0' }}>
+                <Text style={{ fontSize: 10, fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8 }}>
+                  Today&apos;s Team Activity
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <View style={{ flex: 1, backgroundColor: '#f8fafc', borderRadius: 10, padding: 8, borderWidth: 1, borderColor: '#f1f5f9' }}>
+                    <Text style={{ fontSize: 16, fontWeight: '900', color: '#0f172a' }}>{activeCnt}/{totalNonOwner}</Text>
+                    <Text style={{ fontSize: 10, fontWeight: '700', color: '#64748b' }}>Active Staff</Text>
+                  </View>
+                  <View style={{ flex: 1, backgroundColor: '#ecfdf5', borderRadius: 10, padding: 8, borderWidth: 1, borderColor: '#d1fae5' }}>
+                    <Text style={{ fontSize: 16, fontWeight: '900', color: '#047857' }}>{activityTotals.punchedIn}</Text>
+                    <Text style={{ fontSize: 10, fontWeight: '700', color: '#059669' }}>On Duty Now</Text>
+                  </View>
+                  <View style={{ flex: 1, backgroundColor: '#eff6ff', borderRadius: 10, padding: 8, borderWidth: 1, borderColor: '#dbeafe' }}>
+                    <Text style={{ fontSize: 16, fontWeight: '900', color: '#1d4ed8' }}>{activityTotals.ordersToday}</Text>
+                    <Text style={{ fontSize: 10, fontWeight: '700', color: '#2563eb' }}>Orders Today</Text>
+                  </View>
+                </View>
+                {activityTotals.topOrders > 0 && (
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#059669', marginTop: 8 }}>
+                    Top Performer: {activityTotals.topName} ({activityTotals.topOrders} orders today)
+                  </Text>
+                )}
+              </View>
+            );
+          }}
           contentContainerStyle={styles.listContent}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadStaff(); }} />}
         />

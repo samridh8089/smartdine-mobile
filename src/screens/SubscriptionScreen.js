@@ -232,8 +232,38 @@ export default function SubscriptionScreen({ route, navigation }) {
 
             <Text style={styles.currentPlanTitle}>{currentPlanId.toUpperCase()} PLAN</Text>
             <Text style={styles.currentPlanSub}>
-              Realtime multi-device synchronization & automated order workflow enabled.
+              Realtime multi-device synchronization &amp; automated order workflow enabled.
             </Text>
+
+            {/* Clear Plan-Gated Feature Visibility */}
+            <View style={{ marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#f1f5f9', gap: 6 }}>
+              <Text style={{ fontSize: 10, fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                Module Access Overview
+              </Text>
+              {[
+                { label: 'Digital QR Menu, KDS & GST Billing', unlocked: true },
+                { label: 'Inventory, Recipes & Auto-Hide Sold-Out Dishes', unlocked: currentPlanId !== 'starter', required: 'PRO' },
+                { label: 'Waiter Call, Bill Request & Live Tracking', unlocked: currentPlanId !== 'starter', required: 'PRO' },
+                { label: 'AI Menu OCR & Recipe Generator Credits', unlocked: currentPlanId !== 'starter', required: 'PRO' },
+                { label: 'Unlimited Tables & Multi-Outlet Controls', unlocked: currentPlanId === 'premium' || currentPlanId === 'custom', required: 'PREMIUM' },
+              ].map((feat, fIdx) => (
+                <View key={fIdx} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 6 }}>
+                    <Ionicons
+                      name={feat.unlocked ? 'checkmark-circle' : 'lock-closed'}
+                      size={14}
+                      color={feat.unlocked ? '#059669' : '#d97706'}
+                    />
+                    <Text style={{ fontSize: 11.5, color: feat.unlocked ? '#0f172a' : '#64748b', fontWeight: feat.unlocked ? '600' : '500', flex: 1 }}>
+                      {feat.label}
+                    </Text>
+                  </View>
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: feat.unlocked ? '#059669' : '#b45309' }}>
+                    {feat.unlocked ? 'UNLOCKED' : feat.required}
+                  </Text>
+                </View>
+              ))}
+            </View>
           </View>
 
           {/* Billing Cycle Toggle */}
