@@ -14,6 +14,7 @@ import InventoryMobileScreen from '../screens/InventoryMobileScreen';
 import MenuMobileScreen from '../screens/MenuMobileScreen';
 import AccountScreen from '../screens/AccountScreen';
 import OrdersScreen from '../screens/OrdersScreen';
+import ReportsScreen from '../screens/ReportsScreen';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -39,6 +40,7 @@ function ManagerOpsStack({ route }) {
       <Stack.Screen name="StaffManagement" component={StaffManagementScreen} initialParams={{ profile }} />
       <Stack.Screen name="Inventory" component={InventoryMobileScreen} initialParams={{ profile }} />
       <Stack.Screen name="InventoryMobile" component={InventoryMobileScreen} initialParams={{ profile }} />
+      <Stack.Screen name="Reports" component={ReportsScreen} initialParams={{ profile }} />
     </Stack.Navigator>
   );
 }

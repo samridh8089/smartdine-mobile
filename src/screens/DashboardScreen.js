@@ -655,6 +655,16 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
           <TouchableOpacity style={styles.opsTile} activeOpacity={0.7} onPress={() => navigation.navigate('TableAssignment', { profile })}>
             <Text style={styles.opsTileTitle}>Tables</Text>
                       </TouchableOpacity>
+
+          <TouchableOpacity style={styles.opsTile} activeOpacity={0.7} onPress={() => navigation.navigate('Reports', { profile, initialSection: 'customers' })}>
+            <Text style={styles.opsTileTitle}>Customers &amp; CRM</Text>
+            <Text style={styles.opsTileSub}>Guest list &amp; WhatsApp</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.opsTile} activeOpacity={0.7} onPress={() => navigation.navigate('Reports', { profile, initialSection: 'all' })}>
+            <Text style={styles.opsTileTitle}>Reports</Text>
+            <Text style={styles.opsTileSub}>Sales &amp; tax analytics</Text>
+          </TouchableOpacity>
         </View>
 
 

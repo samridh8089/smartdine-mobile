@@ -1,18 +1,21 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, RefreshControl,
-  ActivityIndicator, TouchableOpacity, TextInput, Modal,
+  ActivityIndicator, TouchableOpacity, TextInput, Modal, Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
 import { COLORS, formatCurrency } from '../lib/theme';
-import { getAuthoritativeOrderTotal } from '../lib/orderUtils';
+import { getAuthoritativeOrderTotal, parseCustomerDetailsFromOrder } from '../lib/orderUtils';
 
 export default function ReportsScreen({ route }) {
   const profile = route?.params?.profile ?? {};
   const restaurantId = profile?.restaurant_id;
+  const initialSectionParam = route?.params?.initialSection === 'customers' ? 'customers' : 'all';
 
+  const [reportTab, setReportTab] = useState(initialSectionParam);
+  const [customerSearch, setCustomerSearch] = useState('');
   const [timeRange, setTimeRange] = useState('today'); // 'today' | 'yesterday' | 'weekly' | 'monthly' | 'custom'
   const [customStartDate, setCustomStartDate] = useState(() => {
     const d = new Date();
@@ -46,7 +49,17 @@ export default function ReportsScreen({ route }) {
     cancelledCount: 0,
     totalCancelledLost: 0,
     cancellationReasons: [],
+    customerSummary: { totalCustomers: 0, newCustomers: 0, returningCustomers: 0, avgOrderValue: 0 },
+    customerContacts: [],
   });
+
+  useEffect(() => {
+    if (route?.params?.initialSection === 'customers') {
+      setReportTab('customers');
+    } else if (route?.params?.initialSection === 'all') {
+      setReportTab('all');
+    }
+  }, [route?.params?.initialSection]);
 
   const loadReportData = useCallback(async () => {
     if (!restaurantId) { setLoading(false); setRefreshing(false); return; }
@@ -179,6 +192,50 @@ export default function ReportsScreen({ route }) {
 
       const chartData = Object.entries(hourBuckets).map(([label, val]) => ({ label, val })).slice(-8);
 
+      // Customer CRM & Marketing Directory aggregation
+      const customerMap = {};
+      validOrders.forEach(o => {
+        const cust = parseCustomerDetailsFromOrder(o);
+        const digits = String(cust.phone || '').replace(/\D/g, '');
+        const cleanPhone = digits.length >= 10 ? digits.slice(-10) : '';
+        const cleanName = (cust.name || '').trim();
+        if (!cleanPhone && !cleanName) return;
+
+        const key = cleanPhone || `name_${cleanName.toLowerCase()}`;
+        if (!customerMap[key]) {
+          customerMap[key] = {
+            key,
+            name: cleanName || (cleanPhone ? `Guest ${cleanPhone.slice(-4)}` : 'Guest'),
+            phone: cleanPhone,
+            orderCount: 0,
+            totalSpent: 0,
+            lastVisit: o.created_at,
+            channels: new Set(),
+          };
+        }
+        const entry = customerMap[key];
+        if (cleanName && entry.name.startsWith('Guest ')) entry.name = cleanName;
+        entry.orderCount += 1;
+        entry.totalSpent += getAuthoritativeOrderTotal(o);
+        if (new Date(o.created_at).getTime() > new Date(entry.lastVisit).getTime()) {
+          entry.lastVisit = o.created_at;
+        }
+        const oType = String(o.order_type || 'dine_in').toLowerCase();
+        entry.channels.add(oType === 'delivery' ? 'Delivery' : oType === 'takeaway' ? 'Takeaway' : oType === 'reservation' ? 'Reservation' : 'Dine-In');
+      });
+
+      const customerContacts = Object.values(customerMap)
+        .map(c => ({
+          ...c,
+          channels: Array.from(c.channels),
+          avgOrderValue: c.orderCount > 0 ? c.totalSpent / c.orderCount : 0,
+        }))
+        .sort((a, b) => b.totalSpent - a.totalSpent);
+
+      const totalCustomers = customerContacts.length;
+      const returningCustomers = customerContacts.filter(c => c.orderCount > 1).length;
+      const newCustomers = Math.max(0, totalCustomers - returningCustomers);
+
       setMetrics({
         totalRevenue,
         completedOrdersCount: completedCount,
@@ -199,6 +256,13 @@ export default function ReportsScreen({ route }) {
         cancelledCount: cancelledOrders.length,
         totalCancelledLost,
         cancellationReasons,
+        customerSummary: {
+          totalCustomers,
+          newCustomers,
+          returningCustomers,
+          avgOrderValue,
+        },
+        customerContacts,
       });
 
     } catch (e) {
@@ -213,6 +277,16 @@ export default function ReportsScreen({ route }) {
   useEffect(() => {
     loadReportData();
   }, [loadReportData]);
+
+  const filteredCustomers = useMemo(() => {
+    const q = customerSearch.trim().toLowerCase();
+    const list = metrics.customerContacts || [];
+    if (!q) return list;
+    return list.filter(c =>
+      (c.name || '').toLowerCase().includes(q) ||
+      (c.phone || '').includes(q)
+    );
+  }, [metrics.customerContacts, customerSearch]);
 
   const maxChartVal = Math.max(...metrics.chartData.map(c => c.val), 1);
 
@@ -230,9 +304,25 @@ export default function ReportsScreen({ route }) {
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <View style={styles.header}>
-        <View>
-          <Text style={styles.title}>Reports & Analytics</Text>
-                  </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: 16, marginBottom: 8 }}>
+          <Text style={styles.title}>Reports &amp; Analytics</Text>
+          <View style={styles.sectionTogglePill}>
+            <TouchableOpacity
+              onPress={() => setReportTab('all')}
+              style={[styles.sectionToggleBtn, reportTab === 'all' && styles.sectionToggleBtnActive]}
+            >
+              <Text style={[styles.sectionToggleText, reportTab === 'all' && styles.sectionToggleTextActive]}>All</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setReportTab('customers')}
+              style={[styles.sectionToggleBtn, reportTab === 'customers' && styles.sectionToggleBtnActive]}
+            >
+              <Text style={[styles.sectionToggleText, reportTab === 'customers' && styles.sectionToggleTextActive]}>
+                Customers ({metrics.customerSummary?.totalCustomers || 0})
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rangeScroll}>
           {[
@@ -276,6 +366,94 @@ export default function ReportsScreen({ route }) {
             <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadReportData(); }} />
           }
         >
+          {reportTab === 'customers' ? (
+            <View>
+              <Text style={styles.sectionTitle}>Customer Analytics &amp; Retention ({getRangeLabel()})</Text>
+              <View style={styles.grid}>
+                <View style={styles.metricTile}>
+                  <Text style={styles.metricTileValue}>{metrics.customerSummary?.totalCustomers || 0}</Text>
+                  <Text style={styles.metricTileLabel}>Total Guests</Text>
+                </View>
+                <View style={styles.metricTile}>
+                  <Text style={[styles.metricTileValue, { color: '#2563eb' }]}>{metrics.customerSummary?.newCustomers || 0}</Text>
+                  <Text style={styles.metricTileLabel}>New Guests</Text>
+                </View>
+                <View style={styles.metricTile}>
+                  <Text style={[styles.metricTileValue, { color: '#7c3aed' }]}>{metrics.customerSummary?.returningCustomers || 0}</Text>
+                  <Text style={styles.metricTileLabel}>Repeat Diners</Text>
+                </View>
+                <View style={styles.metricTile}>
+                  <Text style={[styles.metricTileValue, { color: COLORS.primary }]}>{formatCurrency(metrics.customerSummary?.avgOrderValue || 0)}</Text>
+                  <Text style={styles.metricTileLabel}>Avg Guest Spend</Text>
+                </View>
+              </View>
+
+              <Text style={styles.sectionTitle}>Customer Marketing Directory</Text>
+              <TextInput
+                style={[styles.textInput, { marginBottom: 12 }]}
+                placeholder="Search guest name or mobile number..."
+                placeholderTextColor="#94a3b8"
+                value={customerSearch}
+                onChangeText={setCustomerSearch}
+              />
+
+              {filteredCustomers.length === 0 ? (
+                <View style={[styles.card, { alignItems: 'center', paddingVertical: 28 }]}>
+                  <Ionicons name="people-outline" size={32} color="#cbd5e1" style={{ marginBottom: 8 }} />
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: '#475569' }}>
+                    {(metrics.customerContacts || []).length === 0
+                      ? 'No customer contacts recorded for this period'
+                      : 'No customers match your search'}
+                  </Text>
+                  <Text style={{ fontSize: 11, color: '#94a3b8', marginTop: 4, textAlign: 'center' }}>
+                    Guest numbers saved from Dine-In, Takeaway, Delivery or Reservations appear here.
+                  </Text>
+                </View>
+              ) : (
+                filteredCustomers.map((cust) => (
+                  <View key={cust.key} style={styles.card}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6 }}>
+                      <View style={{ flex: 1, paddingRight: 8 }}>
+                        <Text style={styles.topName}>{cust.name}</Text>
+                        <Text style={styles.topSubtext}>
+                          {cust.phone ? `+91 ${cust.phone}` : 'No phone'} • {cust.orderCount} {cust.orderCount === 1 ? 'order' : 'orders'}
+                        </Text>
+                      </View>
+                      <Text style={styles.topRev}>{formatCurrency(cust.totalSpent)}</Text>
+                    </View>
+
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: cust.phone ? 10 : 0 }}>
+                      {(cust.channels || []).map((ch) => (
+                        <View key={ch} style={styles.channelBadge}>
+                          <Text style={styles.channelBadgeText}>{ch}</Text>
+                        </View>
+                      ))}
+                    </View>
+
+                    {!!cust.phone && (
+                      <View style={{ flexDirection: 'row', gap: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#f1f5f9' }}>
+                        <TouchableOpacity
+                          style={[styles.crmActionBtn, { backgroundColor: '#10b981' }]}
+                          onPress={() => Linking.openURL(`https://wa.me/91${cust.phone}?text=${encodeURIComponent(`Hello ${cust.name}, greetings from our restaurant!`)}`).catch(() => {})}
+                        >
+                          <Ionicons name="logo-whatsapp" size={14} color="#ffffff" style={{ marginRight: 5 }} />
+                          <Text style={styles.crmActionBtnText}>WhatsApp</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[styles.crmActionBtn, { backgroundColor: '#2563eb' }]}
+                          onPress={() => Linking.openURL(`tel:+91${cust.phone}`).catch(() => {})}
+                        >
+                          <Ionicons name="call" size={14} color="#ffffff" style={{ marginRight: 5 }} />
+                          <Text style={styles.crmActionBtnText}>Call</Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </View>
+                ))
+              )}
+            </View>
+          ) : (
+            <>
           <View style={styles.card}>
             <View style={styles.cardHeaderRow}>
               <Text style={styles.cardHeaderTitle}>Sales & Revenue</Text>
@@ -445,6 +623,8 @@ export default function ReportsScreen({ route }) {
               </View>
             )}
           </View>
+            </>
+          )}
         </ScrollView>
       )}
 
@@ -639,4 +819,13 @@ const styles = StyleSheet.create({
   quickPresetText: { fontSize: 12, fontWeight: '600', color: '#475569' },
   modalSubmitBtn: { backgroundColor: COLORS.primary, paddingVertical: 12, borderRadius: 10, alignItems: 'center', marginTop: 14 },
   modalSubmitBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 13 },
+  sectionTogglePill: { flexDirection: 'row', backgroundColor: '#f1f5f9', borderRadius: 10, padding: 3, borderWidth: 1, borderColor: '#e2e8f0' },
+  sectionToggleBtn: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 },
+  sectionToggleBtnActive: { backgroundColor: '#ffffff', elevation: 1 },
+  sectionToggleText: { fontSize: 11, fontWeight: '700', color: '#64748b' },
+  sectionToggleTextActive: { color: COLORS.primary },
+  channelBadge: { backgroundColor: '#eff6ff', borderWidth: 1, borderColor: '#dbeafe', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+  channelBadgeText: { fontSize: 10, fontWeight: '700', color: '#1d4ed8' },
+  crmActionBtn: { flex: 1, paddingVertical: 8, borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  crmActionBtnText: { color: '#ffffff', fontSize: 12, fontWeight: '700' },
 });
