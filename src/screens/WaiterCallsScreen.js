@@ -12,6 +12,7 @@ import { startAlarm, stopAlarm, stopAllAlarms } from '../lib/alarmManager';
 import { sendLocalNotification, unregisterPushToken } from '../lib/notifications';
 import { COLORS, FONTS, RADIUS, SHADOWS, timeAgo } from '../lib/theme';
 import { mobileCache } from '../lib/mobileCache';
+import { formatCustomerRequestDisplay } from '../lib/orderUtils';
 
 import { getAssignedTableIdsForWaiter, fetchTableAssignments } from '../lib/tableAssignments';
 
@@ -127,7 +128,12 @@ export default function WaiterCallsScreen({ route }) {
       });
       isInitialLoadDone.current = true;
       if (hasNew) {
-        startAlarm('waiter_call', '🔔 Customer Call', 'A customer needs assistance');
+        const latest = formatCustomerRequestDisplay(pendingCalls[0]);
+        startAlarm(
+          'waiter_call',
+          latest.isBill ? 'Bill Request' : 'Customer Call',
+          `${latest.cleanTableName}: ${latest.requestLabel}`
+        );
         Vibration.vibrate([0, 400, 200, 400]);
       }
       if (pendingCalls.length === 0) {
@@ -255,7 +261,8 @@ export default function WaiterCallsScreen({ route }) {
 
   const renderCallCard = useCallback(({ item }) => {
     const isBusy = actionLoading[item.id];
-    const isBill = item.type === 'request_bill' || item.request_type === 'bill';
+    const reqInfo = formatCustomerRequestDisplay(item);
+    const isBill = reqInfo.isBill;
 
     return (
       <View style={styles.callCard}>
@@ -270,11 +277,11 @@ export default function WaiterCallsScreen({ route }) {
 
           <View style={{ flex: 1, marginLeft: 12 }}>
             <Text style={styles.tableName}>
-              {item.table_name || `Table ${item.table_id || ''}`}
+              {reqInfo.cleanTableName}
             </Text>
 
-            <Text style={styles.requestTypeText}>
-              {isBill ? 'Requested Bill Payment' : 'Called Waiter for Assistance'}
+            <Text style={[styles.requestTypeText, isBill && { color: '#b45309', fontWeight: '700' }]}>
+              {reqInfo.requestLabel}
             </Text>
 
             <Text style={styles.timeAgo}>{timeAgo(item.created_at)}</Text>

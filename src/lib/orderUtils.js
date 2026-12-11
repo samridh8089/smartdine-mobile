@@ -329,6 +329,30 @@ export function formatAdvanceModeLabel(mode) {
   }
 }
 
+export function formatCustomerRequestDisplay(req) {
+  const rawTable = String(req?.table_name || `Table ${req?.table_id || ''}`).trim();
+  const rawNote = String(req?.note || req?.request_note || '').trim();
+  const isBill = req?.type === 'request_bill' || req?.request_type === 'bill';
+  let cleanTableName = rawTable;
+  let requestLabel = rawNote;
+
+  const fallbackMatch = rawTable.match(/\s*\((?:Need|Req):\s*([^)]+)\)\s*$/i);
+  if (fallbackMatch) {
+    cleanTableName = rawTable.slice(0, fallbackMatch.index).trim() || rawTable;
+    if (!requestLabel) {
+      requestLabel = fallbackMatch[1].trim();
+    }
+  }
+
+  if (!requestLabel) {
+    requestLabel = isBill ? 'Requested Bill & Payment' : 'Waiter Assistance';
+  } else if (isBill && !/bill/i.test(requestLabel)) {
+    requestLabel = `Bill: ${requestLabel}`;
+  }
+
+  return { cleanTableName, requestLabel, isBill };
+}
+
 export function doesOrderBelongToRider({ order, profile = null, restaurantSettings = null }) {
   if (!order) return false;
   const status = String(order.orderStatus ?? order.status ?? '').toLowerCase();

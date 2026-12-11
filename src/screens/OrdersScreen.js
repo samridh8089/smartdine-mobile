@@ -1,4 +1,4 @@
-import { getFormattedOrderId, getAuthoritativeOrderTotal, mergeOptimisticOrders, getOrderDiscountDetails, MOBILE_STATUS_RANK, shouldSkipDirectStatusFallback } from '../lib/orderUtils';
+import { getFormattedOrderId, getAuthoritativeOrderTotal, mergeOptimisticOrders, getOrderDiscountDetails, MOBILE_STATUS_RANK, shouldSkipDirectStatusFallback, formatCustomerRequestDisplay } from '../lib/orderUtils';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
@@ -262,7 +262,12 @@ export default function OrdersScreen({ route }) {
       });
       isInitialCallsLoadDone.current = true;
       if (hasNew && ['owner', 'manager', 'waiter'].includes(role)) {
-        startAlarm('waiter_call', 'Customer Call', 'A customer needs assistance');
+        const latest = formatCustomerRequestDisplay(allCalls[0]);
+        startAlarm(
+          'waiter_call',
+          latest.isBill ? 'Bill Request' : 'Customer Call',
+          `${latest.cleanTableName}: ${latest.requestLabel}`
+        );
         Vibration.vibrate([0, 300, 200, 300]);
       }
       if (allCalls.length === 0) stopAlarm('waiter_call');
@@ -1083,20 +1088,22 @@ export default function OrdersScreen({ route }) {
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadCalls(); }} />
           }
-          renderItem={({ item }) => (
+          renderItem={({ item }) => {
+            const reqInfo = formatCustomerRequestDisplay(item);
+            return (
             <View style={styles.callCard}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <View style={styles.callIconBg}>
+                <View style={[styles.callIconBg, reqInfo.isBill && { backgroundColor: '#fef3c7' }]}>
                   <Ionicons
-                    name={item.request_type === 'bill' ? 'card-outline' : 'notifications-outline'}
+                    name={reqInfo.isBill ? 'card-outline' : 'notifications-outline'}
                     size={22}
-                    color={COLORS.primary}
+                    color={reqInfo.isBill ? '#b45309' : COLORS.primary}
                   />
                 </View>
                 <View style={{ flex: 1, marginLeft: 12 }}>
-                  <Text style={styles.callTableName}>{item.table_name || `Table ${item.table_id || ''}`}</Text>
-                  <Text style={styles.callTypeText}>
-                    {item.request_type === 'bill' ? 'Requested Bill Payment' : 'Called Waiter for Help'}
+                  <Text style={styles.callTableName}>{reqInfo.cleanTableName}</Text>
+                  <Text style={[styles.callTypeText, reqInfo.isBill && { color: '#b45309', fontWeight: '700' }]}>
+                    {reqInfo.requestLabel}
                   </Text>
                   <Text style={styles.timeAgoText}>{timeAgo(item.created_at)}</Text>
                 </View>
@@ -1110,7 +1117,8 @@ export default function OrdersScreen({ route }) {
                 <Text style={styles.resolveBtnText}>Done</Text>
               </TouchableOpacity>
             </View>
-          )}
+            );
+          }}
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Ionicons name="checkmark-circle-outline" size={48} color="#cbd5e1" style={{ marginBottom: 12 }} />

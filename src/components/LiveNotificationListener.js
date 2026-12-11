@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, Animated, Vibration } from 'react-native';
 import { supabase } from '../lib/supabase';
+import { formatCustomerRequestDisplay } from '../lib/orderUtils';
 
 export default function LiveNotificationListener({ profile }) {
   const [notification, setNotification] = React.useState(null);
@@ -30,9 +31,8 @@ export default function LiveNotificationListener({ profile }) {
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'customer_requests', filter: `restaurant_id=eq.${profile.restaurant_id}` }, payload => {
           try {
             if (profile.role === 'waiter' || profile.role === 'owner') {
-              const tableName = payload?.new?.table_name || 'N/A';
-              const reqType = payload?.new?.type === 'request_bill' ? 'Bill Requested' : 'Waiter Called';
-              showNotification(`Table ${tableName}: ${reqType}`);
+              const reqInfo = formatCustomerRequestDisplay(payload?.new);
+              showNotification(`${reqInfo.cleanTableName}: ${reqInfo.requestLabel}`);
             }
           } catch (_) {}
         })
