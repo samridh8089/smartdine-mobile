@@ -54,6 +54,7 @@ export default function OrdersScreen({ route }) {
   const [paymentTargetOrder, setPaymentTargetOrder] = useState(null);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState(null); // 'Cash' | 'UPI' | 'Card'
   const [paymentProcessing, setPaymentProcessing] = useState(false);
+  const [dishReviews, setDishReviews] = useState([]);
 
   // ─── 2. useRef Declarations ───────────────────────────────────────────
   const selectedDateRef = useRef(selectedDate);
@@ -175,6 +176,19 @@ export default function OrdersScreen({ route }) {
       }
     }
   }, [restaurantId, role]);
+
+  const loadReviews = useCallback(async () => {
+    if (!restaurantId) return;
+    try {
+      const res = await fetchWithAuth(`/api/staff/reviews?restaurantId=${encodeURIComponent(restaurantId)}`);
+      if (res.ok) {
+        const json = await res.json().catch(() => ({}));
+        if (Array.isArray(json?.reviews)) {
+          setDishReviews(json.reviews);
+        }
+      }
+    } catch (_) {}
+  }, [restaurantId]);
 
   const scheduleLoadOrders = useCallback(() => {
     if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
@@ -333,6 +347,7 @@ export default function OrdersScreen({ route }) {
   useEffect(() => {
     loadOrders();
     loadCalls();
+    loadReviews();
 
     if (!restaurantId) return;
     const channel = supabase
@@ -345,7 +360,10 @@ export default function OrdersScreen({ route }) {
         }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'customer_requests', filter: `restaurant_id=eq.${restaurantId}` }, loadCalls)
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'restaurants', filter: `id=eq.${restaurantId}` }, loadCalls)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'restaurants', filter: `id=eq.${restaurantId}` }, () => {
+        loadCalls();
+        loadReviews();
+      })
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
           setIsOffline(false);
@@ -357,6 +375,7 @@ export default function OrdersScreen({ route }) {
     const timer = setInterval(() => {
       loadOrders();
       loadCalls();
+      loadReviews();
     }, 30000);
 
     return () => {
@@ -366,7 +385,7 @@ export default function OrdersScreen({ route }) {
       clearInterval(timer);
       supabase.removeChannel(channel);
     };
-  }, [restaurantId, loadOrders, scheduleLoadOrders, loadCalls]);
+  }, [restaurantId, loadOrders, scheduleLoadOrders, loadCalls, loadReviews]);
 
   const promptCollectPayment = (order) => {
     setPaymentTargetOrder(order);
@@ -1235,7 +1254,7 @@ export default function OrdersScreen({ route }) {
                   </View>
                 ))}
 
-                {/* 📝 Special Instructions Block */}
+                {/* Customer Notes & Special Instructions Block */}
                 {(() => {
                   const parts = [];
                   const addPart = (val) => {
@@ -1248,12 +1267,21 @@ export default function OrdersScreen({ route }) {
                       .replace(/\[GAME REWARD:[^\]]*\]/gi, '')
                       .replace(/FREE GAME REWARD\s*\([^)]*\):[^|]*/gi, '')
                       .replace(/FREE REWARD\s*\([^)]*\)/gi, '')
+                      .replace(/\[DELIVERY\]\s*/gi, '')
+                      .replace(/\[BILL_REQUESTED\]/gi, '')
+                      .replace(/CASH_COLLECTED_BY:\s*[^|\[]+/gi, '')
+                      .replace(/CASH_HANDED_OVER[^|]*/gi, '')
+                      .replace(/PAYMENT(?:_METHOD)?:\s*[^|]+/gi, '')
+                      .replace(/(?:CUSTOMER|PHONE|ADDRESS|ARRIVAL):\s*[^|]+/gi, '')
+                      .replace(/(?:NOTES?):\s*/gi, '')
                       .replace(/^[|\s]+|[|\s]+$/g, '')
                       .trim();
                     if (cleaned && !parts.includes(cleaned)) parts.push(cleaned);
                   };
 
                   if (selectedOrder?.special_instructions) addPart(selectedOrder.special_instructions);
+                  if (selectedOrder?.takeaway_notes) addPart(selectedOrder.takeaway_notes);
+                  if (selectedOrder?.notes) addPart(selectedOrder.notes);
                   if (selectedOrder?.batches && Array.isArray(selectedOrder.batches)) {
                     selectedOrder.batches.forEach(b => { if (b?.special_instructions) addPart(b.special_instructions); });
                   }
@@ -1261,17 +1289,75 @@ export default function OrdersScreen({ route }) {
                     selectedOrder.order_items.forEach(it => { if (it?.notes) addPart(it.notes); });
                   }
 
-                  const notesText = parts.join(' | ');
+                  const notesText = parts.join(' · ');
                   if (!notesText) return null;
 
                   return (
-                    <View style={{ backgroundColor: '#fef3c7', borderColor: '#f59e0b', borderWidth: 1.5, padding: 10, borderRadius: 10, marginTop: 10, marginBottom: 6 }}>
-                      <Text style={{ fontSize: 11, fontWeight: '900', color: '#92400e', textTransform: 'uppercase', marginBottom: 2 }}>
-                        📝 Special Instructions
+                    <View style={{ backgroundColor: '#f8fafc', borderColor: '#e2e8f0', borderWidth: 1, padding: 12, borderRadius: 12, marginTop: 10, marginBottom: 4 }}>
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: '#475569', textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 4 }}>
+                        Customer Notes & Instructions
                       </Text>
-                      <Text style={{ fontSize: 13, fontWeight: '800', color: '#78350f' }}>
-                        {notesText}
+                      <Text style={{ fontSize: 13, fontWeight: '600', color: '#0f172a', lineHeight: 18 }}>
+                        &ldquo;{notesText}&rdquo;
                       </Text>
+                    </View>
+                  );
+                })()}
+
+                {/* Customer Dish Reviews Block */}
+                {(() => {
+                  const orderReviews = dishReviews.filter(r => r.order_id === selectedOrder?.id);
+                  const showEmpty = selectedOrder?.payment_status === 'paid' || selectedOrder?.status === 'completed';
+                  if (orderReviews.length === 0 && !showEmpty) return null;
+
+                  return (
+                    <View style={{ backgroundColor: '#ffffff', borderColor: '#e2e8f0', borderWidth: 1, padding: 12, borderRadius: 12, marginTop: 10, marginBottom: 4 }}>
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: '#475569', textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 6 }}>
+                        Customer Dish Reviews ({orderReviews.length})
+                      </Text>
+                      {orderReviews.length === 0 ? (
+                        <Text style={{ fontSize: 12, color: '#64748b' }}>
+                          No dish review submitted for this order yet.
+                        </Text>
+                      ) : (
+                        orderReviews.map((rev) => (
+                          <View
+                            key={rev.id}
+                            style={{
+                              backgroundColor: '#f8fafc',
+                              borderColor: '#e2e8f0',
+                              borderWidth: 1,
+                              borderRadius: 10,
+                              padding: 10,
+                              marginBottom: 6,
+                            }}
+                          >
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 3 }}>
+                              <Text style={{ fontSize: 13, fontWeight: '700', color: '#0f172a', flex: 1 }}>
+                                {rev.menu_item_name}
+                              </Text>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#e2e8f0', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 }}>
+                                <Ionicons name="star" size={11} color="#f59e0b" style={{ marginRight: 3 }} />
+                                <Text style={{ fontSize: 11, fontWeight: '800', color: '#0f172a' }}>{rev.rating}/5</Text>
+                              </View>
+                            </View>
+                            {!!rev.comment ? (
+                              <Text style={{ fontSize: 12, color: '#334155' }}>
+                                &ldquo;{rev.comment}&rdquo;
+                              </Text>
+                            ) : (
+                              <Text style={{ fontSize: 11, color: '#94a3b8', fontStyle: 'italic' }}>
+                                Star rating only
+                              </Text>
+                            )}
+                            {!!rev.owner_reply && (
+                              <Text style={{ fontSize: 11, color: '#475569', marginTop: 4 }}>
+                                Owner Note: {rev.owner_reply}
+                              </Text>
+                            )}
+                          </View>
+                        ))
+                      )}
                     </View>
                   );
                 })()}

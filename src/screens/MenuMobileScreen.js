@@ -1147,26 +1147,24 @@ export default function MenuMobileScreen({ route, navigation }) {
               paddingHorizontal: 10,
               paddingVertical: 7,
               borderRadius: 10,
-              backgroundColor: (reviewsSummary?.negativeCount || 0) > 0 ? '#fee2e2' : '#fffbeb',
+              backgroundColor: '#f8fafc',
               borderWidth: 1,
-              borderColor: (reviewsSummary?.negativeCount || 0) > 0 ? '#fca5a5' : '#fde68a',
+              borderColor: '#e2e8f0',
             }}
             onPress={() => setReviewsModalVisible(true)}
             activeOpacity={0.7}
           >
             <Ionicons
-              name={(reviewsSummary?.negativeCount || 0) > 0 ? 'warning' : 'star'}
+              name="star"
               size={14}
-              color={(reviewsSummary?.negativeCount || 0) > 0 ? '#dc2626' : '#d97706'}
+              color="#d97706"
             />
             <Text style={{
               fontSize: 11,
-              fontWeight: '800',
-              color: (reviewsSummary?.negativeCount || 0) > 0 ? '#b91c1c' : '#92400e',
+              fontWeight: '700',
+              color: '#0f172a',
             }}>
-              {(reviewsSummary?.negativeCount || 0) > 0
-                ? `${reviewsSummary.negativeCount} Alert`
-                : `Reviews (${reviewsSummary?.totalReviews || 0})`}
+              Reviews ({reviewsSummary?.totalReviews || 0})
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -2223,12 +2221,12 @@ export default function MenuMobileScreen({ route, navigation }) {
             ) : (
               <>
                 {(reviewsSummary?.negativeCount || 0) > 0 && (
-                  <View style={{ backgroundColor: '#fef2f2', borderWidth: 1, borderColor: '#fecaca', borderRadius: 12, padding: 10, marginBottom: 10 }}>
-                    <Text style={{ fontSize: 12, fontWeight: '800', color: '#b91c1c' }}>
-                      Negative Feedback Alert ({reviewsSummary.negativeCount} low ratings)
+                  <View style={{ backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 12, padding: 10, marginBottom: 10 }}>
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: '#0f172a' }}>
+                      Low-Rated Dishes Summary ({reviewsSummary.negativeCount} reviews)
                     </Text>
-                    <Text style={{ fontSize: 11, color: '#991b1b', marginTop: 2 }}>
-                      Flagged:{' '}
+                    <Text style={{ fontSize: 11, color: '#475569', marginTop: 2 }}>
+                      Needs review:{' '}
                       {(reviewsSummary.flaggedDishes || [])
                         .slice(0, 3)
                         .map((d) => `${d.menuItemName} (${d.negativeCount})`)
@@ -2240,7 +2238,7 @@ export default function MenuMobileScreen({ route, navigation }) {
                 <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10 }}>
                   {[
                     { id: 'all', label: `All (${reviewsSummary?.totalReviews || 0})` },
-                    { id: 'negative', label: `Negative (${reviewsSummary?.negativeCount || 0})` },
+                    { id: 'negative', label: `Low 1-2★ (${reviewsSummary?.negativeCount || 0})` },
                     { id: 'positive', label: `Positive (${reviewsSummary?.positiveCount || 0})` },
                   ].map((pill) => {
                     const active = reviewFilter === pill.id;
@@ -2249,7 +2247,7 @@ export default function MenuMobileScreen({ route, navigation }) {
                         key={pill.id}
                         style={[
                           styles.catSelectChip,
-                          active && { backgroundColor: pill.id === 'negative' ? '#dc2626' : COLORS.primary, borderWidth: 1, borderColor: 'transparent' }
+                          active && { backgroundColor: '#0f172a', borderWidth: 1, borderColor: '#0f172a' }
                         ]}
                         onPress={() => setReviewFilter(pill.id)}
                       >
@@ -2287,9 +2285,9 @@ export default function MenuMobileScreen({ route, navigation }) {
                             padding: 12,
                             borderRadius: 12,
                             marginBottom: 10,
-                            borderWidth: isNeg ? 1.5 : 1,
-                            borderColor: isNeg ? '#fca5a5' : '#e2e8f0',
-                            backgroundColor: isNeg ? '#fef2f2' : '#f8fafc',
+                            borderWidth: 1,
+                            borderColor: '#e2e8f0',
+                            backgroundColor: '#ffffff',
                           }}
                         >
                           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
@@ -2298,12 +2296,12 @@ export default function MenuMobileScreen({ route, navigation }) {
                             </Text>
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                               {isNeg && (
-                                <View style={{ backgroundColor: '#dc2626', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
-                                  <Text style={{ fontSize: 9, fontWeight: '800', color: '#ffffff' }}>ALERT</Text>
+                                <View style={{ backgroundColor: '#f1f5f9', borderWidth: 1, borderColor: '#e2e8f0', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
+                                  <Text style={{ fontSize: 9, fontWeight: '700', color: '#475569' }}>Low</Text>
                                 </View>
                               )}
-                              <View style={{ backgroundColor: '#fffbeb', borderWidth: 1, borderColor: '#fde68a', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
-                                <Text style={{ fontSize: 11, fontWeight: '800', color: '#b45309' }}>{rev.rating}★</Text>
+                              <View style={{ backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
+                                <Text style={{ fontSize: 11, fontWeight: '800', color: '#0f172a' }}>{rev.rating}★</Text>
                               </View>
                             </View>
                           </View>

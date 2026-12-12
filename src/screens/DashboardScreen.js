@@ -675,30 +675,31 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
 
 
 
-        {/* Negative Dish Feedback Alert Card */}
+        {/* Dish Feedback Summary Card */}
         {negativeDishReviews.length > 0 && (
           <TouchableOpacity
             style={{
-              backgroundColor: '#fff1f2',
+              backgroundColor: '#ffffff',
               borderWidth: 1,
-              borderColor: '#fecdd3',
+              borderColor: '#e2e8f0',
               borderRadius: 16,
               padding: 14,
               marginBottom: 14,
+              ...SHADOWS.sm,
             }}
             activeOpacity={0.75}
             onPress={() => navigation.navigate('MenuManagement', { profile, initialTab: 'reviews' })}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Ionicons name="star" size={16} color="#e11d48" style={{ marginRight: 6 }} />
-                <Text style={{ fontSize: 13, fontWeight: '800', color: '#9f1239' }}>
-                  {negativeDishReviews.length} Negative Dish {negativeDishReviews.length === 1 ? 'Review' : 'Reviews'}
+                <Ionicons name="star" size={15} color="#f59e0b" style={{ marginRight: 6 }} />
+                <Text style={{ fontSize: 13, fontWeight: '800', color: '#0f172a' }}>
+                  {negativeDishReviews.length} Low {negativeDishReviews.length === 1 ? 'Rating' : 'Ratings'} Logged
                 </Text>
               </View>
-              <Text style={{ fontSize: 12, fontWeight: '700', color: '#be123c' }}>Inspect →</Text>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#334155' }}>View →</Text>
             </View>
-            <Text style={{ fontSize: 12, fontWeight: '700', color: '#881337' }} numberOfLines={2}>
+            <Text style={{ fontSize: 12, fontWeight: '600', color: '#475569' }} numberOfLines={2}>
               {negativeDishReviews[0]?.menu_item_name || 'Dish'} ({negativeDishReviews[0]?.rating || 1}★)
               {negativeDishReviews[0]?.comment ? `: "${negativeDishReviews[0].comment}"` : ''}
             </Text>
