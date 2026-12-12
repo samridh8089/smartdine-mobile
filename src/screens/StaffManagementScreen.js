@@ -43,6 +43,7 @@ export default function StaffManagementScreen({ route, navigation }) {
     topName: '',
     topOrders: 0,
   });
+  const [activeTab, setActiveTab] = useState('team'); // 'team' | 'attendance'
 
   // Add Staff Modal
   const [addModalVisible, setAddModalVisible] = useState(false);
@@ -700,6 +701,42 @@ export default function StaffManagementScreen({ route, navigation }) {
         </TouchableOpacity>
       </View>
 
+      {/* Unified Staff & Attendance Tab Switcher */}
+      <View style={{ flexDirection: 'row', backgroundColor: '#ffffff', paddingHorizontal: 16, paddingBottom: 10, paddingTop: 4, gap: 8, borderBottomWidth: 1, borderBottomColor: '#e2e8f0' }}>
+        <TouchableOpacity
+          onPress={() => setActiveTab('team')}
+          style={{
+            flex: 1,
+            paddingVertical: 8,
+            borderRadius: 10,
+            alignItems: 'center',
+            backgroundColor: activeTab === 'team' ? '#0f172a' : '#f8fafc',
+            borderWidth: 1,
+            borderColor: activeTab === 'team' ? '#0f172a' : '#e2e8f0',
+          }}
+        >
+          <Text style={{ fontSize: 12, fontWeight: '800', color: activeTab === 'team' ? '#ffffff' : '#475569' }}>
+            Team Directory ({staff.length})
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => setActiveTab('attendance')}
+          style={{
+            flex: 1,
+            paddingVertical: 8,
+            borderRadius: 10,
+            alignItems: 'center',
+            backgroundColor: activeTab === 'attendance' ? '#0f172a' : '#f8fafc',
+            borderWidth: 1,
+            borderColor: activeTab === 'attendance' ? '#0f172a' : '#e2e8f0',
+          }}
+        >
+          <Text style={{ fontSize: 12, fontWeight: '800', color: activeTab === 'attendance' ? '#ffffff' : '#475569' }}>
+            Attendance &amp; Shifts ({activityTotals.punchedIn})
+          </Text>
+        </TouchableOpacity>
+      </View>
+
       {loading ? (
         <View style={styles.centerBox}>
           <ActivityIndicator size="large" color={COLORS.primary} />
@@ -711,6 +748,83 @@ export default function StaffManagementScreen({ route, navigation }) {
           <Text style={styles.emptyTitle}>No Staff Members Yet</Text>
           <Text style={styles.emptySub}>Tap the '+' button above to create logins for Managers, Waiters, Kitchen, and Cashiers.</Text>
         </View>
+      ) : activeTab === 'attendance' ? (
+        <FlatList
+          data={staff.filter(s => s.role !== 'owner')}
+          keyExtractor={item => item.id}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadStaff(); }} />}
+          contentContainerStyle={styles.listContent}
+          ListHeaderComponent={() => {
+            const teamOnly = staff.filter(s => s.role !== 'owner');
+            const notPunched = Math.max(0, teamOnly.length - activityTotals.punchedIn - activityTotals.checkedOut);
+            return (
+              <View style={{ backgroundColor: '#ffffff', borderRadius: 14, padding: 12, marginBottom: 12, borderWidth: 1, borderColor: '#e2e8f0' }}>
+                <Text style={{ fontSize: 10, fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8 }}>
+                  Today&apos;s Live Attendance Summary
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <View style={{ flex: 1, backgroundColor: '#f8fafc', borderRadius: 10, padding: 8, borderWidth: 1, borderColor: '#e2e8f0' }}>
+                    <Text style={{ fontSize: 16, fontWeight: '900', color: '#0f172a' }}>{activityTotals.punchedIn}</Text>
+                    <Text style={{ fontSize: 10, fontWeight: '700', color: '#059669' }}>On Duty Now</Text>
+                  </View>
+                  <View style={{ flex: 1, backgroundColor: '#f8fafc', borderRadius: 10, padding: 8, borderWidth: 1, borderColor: '#e2e8f0' }}>
+                    <Text style={{ fontSize: 16, fontWeight: '900', color: '#0f172a' }}>{activityTotals.checkedOut}</Text>
+                    <Text style={{ fontSize: 10, fontWeight: '700', color: '#475569' }}>Shift Done</Text>
+                  </View>
+                  <View style={{ flex: 1, backgroundColor: '#f8fafc', borderRadius: 10, padding: 8, borderWidth: 1, borderColor: '#e2e8f0' }}>
+                    <Text style={{ fontSize: 16, fontWeight: '900', color: '#0f172a' }}>{notPunched}</Text>
+                    <Text style={{ fontSize: 10, fontWeight: '700', color: '#64748b' }}>Pending Punch</Text>
+                  </View>
+                </View>
+              </View>
+            );
+          }}
+          renderItem={({ item: st }) => {
+            const att = staffAttendanceMap[st.id];
+            const isOnDuty = Boolean(att?.punch_in_time && !att?.punch_out_time);
+            const isDone = Boolean(att?.punch_out_time);
+            return (
+              <View style={styles.staffCard}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: 8 }}>
+                    <View style={styles.avatarCircle}>
+                      <Text style={styles.avatarInitial}>{st.full_name?.charAt(0)?.toUpperCase() || 'S'}</Text>
+                    </View>
+                    <View style={{ flex: 1, marginLeft: 10 }}>
+                      <Text style={styles.staffName}>{st.full_name || 'Staff Member'}</Text>
+                      <Text style={styles.staffEmail}>
+                        {String(st.role || 'staff').toUpperCase()}
+                        {st.department ? ` · ${st.department}` : ''}
+                      </Text>
+                    </View>
+                  </View>
+                  <View
+                    style={{
+                      paddingHorizontal: 9,
+                      paddingVertical: 4,
+                      borderRadius: 999,
+                      backgroundColor: isOnDuty ? '#ecfdf5' : '#f1f5f9',
+                      borderWidth: 1,
+                      borderColor: isOnDuty ? '#a7f3d0' : '#cbd5e1',
+                    }}
+                  >
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: isOnDuty ? '#047857' : '#475569' }}>
+                      {isOnDuty ? 'On Duty' : isDone ? 'Shift Done' : 'Not Punched'}
+                    </Text>
+                  </View>
+                </View>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 10, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#f1f5f9' }}>
+                  <Text style={{ fontSize: 11, color: '#475569', fontWeight: '600' }}>
+                    In: {att?.punch_in_time ? formatExactTimeOnly(att.punch_in_time) : '—'}
+                  </Text>
+                  <Text style={{ fontSize: 11, color: '#475569', fontWeight: '600' }}>
+                    Out: {att?.punch_out_time ? formatExactTimeOnly(att.punch_out_time) : '—'}
+                  </Text>
+                </View>
+              </View>
+            );
+          }}
+        />
       ) : (
         <FlatList
           data={staff}
