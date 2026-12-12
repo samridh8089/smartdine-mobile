@@ -235,24 +235,38 @@ export default function OrdersScreen({ route }) {
   const loadCalls = useCallback(async () => {
     if (!restaurantId) return;
     try {
-      const { data, error } = await supabase
-        .from('customer_requests')
-        .select('*')
-        .eq('restaurant_id', restaurantId)
-        .eq('status', 'pending')
-        .order('created_at', { ascending: false });
+      let allCalls = null;
+      try {
+        const res = await fetchWithAuth(`/api/staff/customer-requests?restaurantId=${encodeURIComponent(restaurantId)}`);
+        if (res.ok) {
+          const json = await res.json().catch(() => ({}));
+          if (Array.isArray(json?.requests)) {
+            allCalls = json.requests;
+          }
+        }
+      } catch (_) {}
 
-      if (error) {
-        console.log('Calls load error:', error.message);
-        setIsOffline(true);
-        return;
+      if (allCalls === null) {
+        const { data, error } = await supabase
+          .from('customer_requests')
+          .select('*')
+          .eq('restaurant_id', restaurantId)
+          .in('status', ['pending', 'accepted'])
+          .order('created_at', { ascending: false });
+
+        if (error) {
+          console.log('Calls load error:', error.message);
+          setIsOffline(true);
+          return;
+        }
+        allCalls = data || [];
       }
 
-      const allCalls = data || [];
       setCalls(allCalls);
 
+      const pendingCalls = allCalls.filter(c => c.status === 'pending');
       let hasNew = false;
-      allCalls.forEach(c => {
+      pendingCalls.forEach(c => {
         if (!knownCallIds.current.has(c.id)) {
           knownCallIds.current.add(c.id);
           if (isInitialCallsLoadDone.current) {
@@ -262,7 +276,7 @@ export default function OrdersScreen({ route }) {
       });
       isInitialCallsLoadDone.current = true;
       if (hasNew && ['owner', 'manager', 'waiter'].includes(role)) {
-        const latest = formatCustomerRequestDisplay(allCalls[0]);
+        const latest = formatCustomerRequestDisplay(pendingCalls[0]);
         startAlarm(
           'waiter_call',
           latest.isBill ? 'Bill Request' : 'Customer Call',
@@ -270,7 +284,7 @@ export default function OrdersScreen({ route }) {
         );
         Vibration.vibrate([0, 300, 200, 300]);
       }
-      if (allCalls.length === 0) stopAlarm('waiter_call');
+      if (pendingCalls.length === 0) stopAlarm('waiter_call');
     } catch (e) {
       console.log('Calls load catch error:', e?.message);
     }
@@ -331,6 +345,7 @@ export default function OrdersScreen({ route }) {
         }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'customer_requests', filter: `restaurant_id=eq.${restaurantId}` }, loadCalls)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'restaurants', filter: `id=eq.${restaurantId}` }, loadCalls)
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
           setIsOffline(false);
@@ -611,17 +626,55 @@ export default function OrdersScreen({ route }) {
     }
   };
 
-  const resolveCall = async (callId) => {
+  const acceptCall = async (callId) => {
+    const waiterName = profile?.full_name || 'Staff';
+    setCalls(prev =>
+      prev.map(c => (c.id === callId ? { ...c, status: 'accepted', accepted_by: waiterName } : c))
+    );
+    stopAlarm('waiter_call');
+    Vibration.cancel();
     try {
-      await supabase
-        .from('customer_requests')
-        .update({ status: 'completed' })
-        .eq('id', callId);
-      stopAlarm('waiter_call');
-      Vibration.cancel();
+      const res = await fetchWithAuth('/api/staff/customer-requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          restaurantId,
+          requestId: callId,
+          action: 'accept',
+          waiterName,
+        }),
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json?.error || 'Failed to accept call');
+      }
       await loadCalls();
     } catch (e) {
-      Alert.alert('Error', 'Failed to resolve call');
+      Alert.alert('Error', e?.message || 'Failed to accept call');
+      await loadCalls();
+    }
+  };
+
+  const resolveCall = async (callId) => {
+    setCalls(prev => prev.filter(c => c.id !== callId));
+    stopAlarm('waiter_call');
+    Vibration.cancel();
+    try {
+      const res = await fetchWithAuth('/api/staff/customer-requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          restaurantId,
+          requestId: callId,
+          action: 'complete',
+        }),
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json?.error || 'Failed to mark done');
+      }
+      await loadCalls();
+    } catch (e) {
+      Alert.alert('Error', e?.message || 'Failed to mark call done');
+      await loadCalls();
     }
   };
 
@@ -1090,9 +1143,10 @@ export default function OrdersScreen({ route }) {
           }
           renderItem={({ item }) => {
             const reqInfo = formatCustomerRequestDisplay(item);
+            const isAccepted = item.status === 'accepted';
             return (
             <View style={styles.callCard}>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: 10 }}>
                 <View style={[styles.callIconBg, reqInfo.isBill && { backgroundColor: '#fef3c7' }]}>
                   <Ionicons
                     name={reqInfo.isBill ? 'card-outline' : 'notifications-outline'}
@@ -1101,7 +1155,27 @@ export default function OrdersScreen({ route }) {
                   />
                 </View>
                 <View style={{ flex: 1, marginLeft: 12 }}>
-                  <Text style={styles.callTableName}>{reqInfo.cleanTableName}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                    <Text style={styles.callTableName}>{reqInfo.cleanTableName}</Text>
+                    <View
+                      style={{
+                        paddingHorizontal: 7,
+                        paddingVertical: 2,
+                        borderRadius: 999,
+                        backgroundColor: isAccepted ? '#fef3c7' : '#ede9fe',
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 10,
+                          fontWeight: '700',
+                          color: isAccepted ? '#b45309' : '#6d28d9',
+                        }}
+                      >
+                        {isAccepted ? 'Accepted • On Way' : 'Pending'}
+                      </Text>
+                    </View>
+                  </View>
                   <Text style={[styles.callTypeText, reqInfo.isBill && { color: '#b45309', fontWeight: '700' }]}>
                     {reqInfo.requestLabel}
                   </Text>
@@ -1110,11 +1184,11 @@ export default function OrdersScreen({ route }) {
               </View>
 
               <TouchableOpacity
-                style={styles.resolveBtn}
-                onPress={() => resolveCall(item.id)}
+                style={[styles.resolveBtn, !isAccepted && { backgroundColor: '#4f46e5' }]}
+                onPress={() => (isAccepted ? resolveCall(item.id) : acceptCall(item.id))}
               >
-                <Ionicons name="checkmark-outline" size={18} color="#fff" style={{ marginRight: 4 }} />
-                <Text style={styles.resolveBtnText}>Done</Text>
+                <Ionicons name={isAccepted ? 'checkmark-done' : 'checkmark-outline'} size={18} color="#fff" style={{ marginRight: 4 }} />
+                <Text style={styles.resolveBtnText}>{isAccepted ? 'Mark Done' : 'Accept'}</Text>
               </TouchableOpacity>
             </View>
             );

@@ -182,6 +182,13 @@ export default function MenuMobileScreen({ route, navigation }) {
     loadMenuData();
   }, [loadMenuData]);
 
+  useEffect(() => {
+    if (route?.params?.initialTab === 'reviews') {
+      setReviewFilter('negative');
+      setReviewsModalVisible(true);
+    }
+  }, [route?.params?.initialTab]);
+
   // Real-time subscription for live menu updates
   useEffect(() => {
     if (!restaurantId) return;

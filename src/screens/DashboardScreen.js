@@ -78,6 +78,7 @@ export default function DashboardScreen({ route }) {
   const [todayOrders, setTodayOrders] = useState(() => cachedDash?.todayOrders || []);
   const [lowStockItems, setLowStockItems] = useState(() => cachedDash?.lowStockItems || []);
   const [outOfStockMenuItems, setOutOfStockMenuItems] = useState(() => cachedDash?.outOfStockMenuItems || []);
+  const [negativeDishReviews, setNegativeDishReviews] = useState([]);
   const [liveTableStats, setLiveTableStats] = useState(() => cachedDash?.liveTableStats || {
     total: 0,
     available: 0,
@@ -317,6 +318,11 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
         if (restData.settings?.waiter_notifications_enabled !== undefined) {
           setWaiterBellOn(restData.settings.waiter_notifications_enabled !== false);
         }
+        const rawReviews = Array.isArray(restData.settings?.dish_reviews) ? restData.settings.dish_reviews : [];
+        const negReviews = rawReviews
+          .filter((r) => Number(r?.rating || 0) >= 1 && Number(r?.rating || 0) <= 2)
+          .sort((a, b) => new Date(b?.created_at || 0).getTime() - new Date(a?.created_at || 0).getTime());
+        setNegativeDishReviews(negReviews);
         // Synchronize live subscription plan from DB
         if (profile) {
           profile.subscription_plan = restData.subscription_plan || 'starter';
@@ -668,6 +674,36 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
         </View>
 
 
+
+        {/* Negative Dish Feedback Alert Card */}
+        {negativeDishReviews.length > 0 && (
+          <TouchableOpacity
+            style={{
+              backgroundColor: '#fff1f2',
+              borderWidth: 1,
+              borderColor: '#fecdd3',
+              borderRadius: 16,
+              padding: 14,
+              marginBottom: 14,
+            }}
+            activeOpacity={0.75}
+            onPress={() => navigation.navigate('MenuManagement', { profile, initialTab: 'reviews' })}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Ionicons name="star" size={16} color="#e11d48" style={{ marginRight: 6 }} />
+                <Text style={{ fontSize: 13, fontWeight: '800', color: '#9f1239' }}>
+                  {negativeDishReviews.length} Negative Dish {negativeDishReviews.length === 1 ? 'Review' : 'Reviews'}
+                </Text>
+              </View>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#be123c' }}>Inspect →</Text>
+            </View>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: '#881337' }} numberOfLines={2}>
+              {negativeDishReviews[0]?.menu_item_name || 'Dish'} ({negativeDishReviews[0]?.rating || 1}★)
+              {negativeDishReviews[0]?.comment ? `: "${negativeDishReviews[0].comment}"` : ''}
+            </Text>
+          </TouchableOpacity>
+        )}
 
         {/* Priority 2: Real-time Stock & Menu Alerts (Clean Professional List) */}
         {(lowStockItems.length > 0 || outOfStockMenuItems.length > 0) && (

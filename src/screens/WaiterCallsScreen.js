@@ -8,6 +8,7 @@ import { Ionicons, MaterialIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../lib/supabase';
+import { fetchWithAuth } from '../lib/apiClient';
 import { startAlarm, stopAlarm, stopAllAlarms } from '../lib/alarmManager';
 import { sendLocalNotification, unregisterPushToken } from '../lib/notifications';
 import { COLORS, FONTS, RADIUS, SHADOWS, timeAgo } from '../lib/theme';
@@ -92,20 +93,35 @@ export default function WaiterCallsScreen({ route }) {
   const loadCalls = useCallback(async () => {
     if (!restaurantId) { setLoading(false); setRefreshing(false); return; }
     try {
-      const { data, error } = await supabase
-        .from('customer_requests')
-        .select('*')
-        .eq('restaurant_id', restaurantId)
-        .order('created_at', { ascending: false });
+      let allCalls = null;
+      try {
+        const res = await fetchWithAuth(
+          `/api/staff/customer-requests?restaurantId=${encodeURIComponent(restaurantId)}&includeCompleted=1`
+        );
+        if (res.ok) {
+          const json = await res.json().catch(() => ({}));
+          if (Array.isArray(json?.requests)) {
+            allCalls = json.requests;
+          }
+        }
+      } catch (_) {}
 
-      if (error) {
-        console.log('[WaiterCalls] fetch error:', error.message);
-        setIsOffline(true);
-        return;
+      if (allCalls === null) {
+        const { data, error } = await supabase
+          .from('customer_requests')
+          .select('*')
+          .eq('restaurant_id', restaurantId)
+          .order('created_at', { ascending: false });
+
+        if (error) {
+          console.log('[WaiterCalls] fetch error:', error.message);
+          setIsOffline(true);
+          return;
+        }
+        allCalls = data || [];
       }
 
       setIsOffline(false);
-      let allCalls = data || [];
 
       // Filter by table assignments if assigned
       if (profile?.role === 'waiter' && assignedTableIds.length > 0) {
@@ -156,10 +172,16 @@ export default function WaiterCallsScreen({ route }) {
     const remaining = [];
     for (const item of pendingQueue) {
       try {
-        await supabase
-          .from('customer_requests')
-          .update({ status: item.status })
-          .eq('id', item.callId);
+        const res = await fetchWithAuth('/api/staff/customer-requests', {
+          method: 'POST',
+          body: JSON.stringify({
+            restaurantId,
+            requestId: item.callId,
+            action: item.status === 'accepted' ? 'accept' : 'complete',
+            waiterName: profile?.full_name || 'Waiter',
+          }),
+        });
+        if (!res.ok) throw new Error('Retry failed');
       } catch (err) {
         console.log('[WaiterCalls] Failed retrying pending action:', err?.message);
         remaining.push(item);
@@ -167,7 +189,7 @@ export default function WaiterCallsScreen({ route }) {
     }
     await savePendingQueue(remaining);
     await loadCalls();
-  }, [pendingQueue, loadCalls]);
+  }, [pendingQueue, loadCalls, restaurantId, profile?.full_name]);
 
   useEffect(() => {
     let mounted = true;
@@ -197,6 +219,11 @@ export default function WaiterCallsScreen({ route }) {
         table: 'customer_requests',
         filter: `restaurant_id=eq.${restaurantId}`,
       }, loadCalls)
+      .on('postgres_changes', {
+        event: 'UPDATE', schema: 'public',
+        table: 'restaurants',
+        filter: `id=eq.${restaurantId}`,
+      }, loadCalls)
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
           setIsOffline(false);
@@ -219,16 +246,34 @@ export default function WaiterCallsScreen({ route }) {
     stopAlarm('waiter_call');
     Vibration.cancel();
 
+    const waiterName = profile?.full_name || 'Waiter';
     // Optimistic UI update immediately
-    setCalls(prev => prev.map(c => c.id === callId ? { ...c, status: targetStatus } : c));
+    setCalls(prev =>
+      prev.map(c =>
+        c.id === callId
+          ? {
+              ...c,
+              status: targetStatus,
+              ...(targetStatus === 'accepted' ? { accepted_by: waiterName } : {}),
+            }
+          : c
+      )
+    );
     setActionLoading(p => ({ ...p, [callId]: true }));
     try {
-      const { error } = await supabase
-        .from('customer_requests')
-        .update({ status: targetStatus })
-        .eq('id', callId);
-
-      if (error) throw error;
+      const res = await fetchWithAuth('/api/staff/customer-requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          restaurantId,
+          requestId: callId,
+          action: targetStatus === 'accepted' ? 'accept' : 'complete',
+          waiterName,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error || 'Failed to update customer call');
+      }
       setIsOffline(false);
       await loadCalls();
     } catch (e) {
@@ -247,7 +292,7 @@ export default function WaiterCallsScreen({ route }) {
   }
 
   const resolveCall = (callId) => updateCallStatus(callId, 'completed');
-  const acceptCall = (callId) => updateCallStatus(callId, 'completed');
+  const acceptCall = (callId) => updateCallStatus(callId, 'accepted');
 
   const pendingCount = calls.filter(c => c.status === 'pending').length;
   const acceptedCount = calls.filter(c => c.status === 'accepted').length;
@@ -291,37 +336,20 @@ export default function WaiterCallsScreen({ route }) {
         {/* Actions */}
         <View style={styles.actionRow}>
           {item.status === 'pending' && (
-            <>
-              <TouchableOpacity
-                style={[styles.actionBtn, { backgroundColor: '#3b82f6', marginRight: 8 }]}
-                disabled={isBusy}
-                onPress={() => acceptCall(item.id)}
-              >
-                {isBusy ? (
-                  <ActivityIndicator size="small" color="#fff" />
-                ) : (
-                  <>
-                    <Ionicons name="hand-left-outline" size={16} color="#fff" style={{ marginRight: 4 }} />
-                    <Text style={styles.actionBtnText}>Accept</Text>
-                  </>
-                )}
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.actionBtn, { backgroundColor: COLORS.primary }]}
-                disabled={isBusy}
-                onPress={() => resolveCall(item.id)}
-              >
-                {isBusy ? (
-                  <ActivityIndicator size="small" color="#fff" />
-                ) : (
-                  <>
-                    <Ionicons name="checkmark-done" size={16} color="#fff" style={{ marginRight: 4 }} />
-                    <Text style={styles.actionBtnText}>Done</Text>
-                  </>
-                )}
-              </TouchableOpacity>
-            </>
+            <TouchableOpacity
+              style={[styles.actionBtn, { backgroundColor: '#4f46e5', flex: 1 }]}
+              disabled={isBusy}
+              onPress={() => acceptCall(item.id)}
+            >
+              {isBusy ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <>
+                  <Ionicons name="checkmark-outline" size={17} color="#fff" style={{ marginRight: 5 }} />
+                  <Text style={styles.actionBtnText}>Accept</Text>
+                </>
+              )}
+            </TouchableOpacity>
           )}
 
           {item.status === 'accepted' && (
@@ -334,8 +362,8 @@ export default function WaiterCallsScreen({ route }) {
                 <ActivityIndicator size="small" color="#fff" />
               ) : (
                 <>
-                  <Ionicons name="checkmark-done" size={16} color="#fff" style={{ marginRight: 4 }} />
-                  <Text style={styles.actionBtnText}>Mark Resolved</Text>
+                  <Ionicons name="checkmark-done" size={16} color="#fff" style={{ marginRight: 5 }} />
+                  <Text style={styles.actionBtnText}>Mark Done</Text>
                 </>
               )}
             </TouchableOpacity>
