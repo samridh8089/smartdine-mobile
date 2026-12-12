@@ -6,6 +6,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
+import { fetchWithAuth } from '../lib/apiClient';
 import { COLORS, formatCurrency } from '../lib/theme';
 import { getAuthoritativeOrderTotal, parseCustomerDetailsFromOrder } from '../lib/orderUtils';
 
@@ -28,6 +29,8 @@ export default function ReportsScreen({ route }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
+  const [dishReviews, setDishReviews] = useState([]);
+  const [reviewsSummary, setReviewsSummary] = useState({ totalReviews: 0, avgRating: 0, negativeCount: 0, flaggedDishes: [] });
 
   const [metrics, setMetrics] = useState({
     totalRevenue: 0,
@@ -265,6 +268,15 @@ export default function ReportsScreen({ route }) {
         customerContacts,
       });
 
+      try {
+        const revRes = await fetchWithAuth(`/api/staff/reviews?restaurantId=${encodeURIComponent(restaurantId)}`);
+        if (revRes?.ok) {
+          const revJson = await revRes.json().catch(() => ({}));
+          if (Array.isArray(revJson?.reviews)) setDishReviews(revJson.reviews);
+          if (revJson?.summary) setReviewsSummary(revJson.summary);
+        }
+      } catch (_) {}
+
     } catch (e) {
       console.log('Reports load error:', e?.message);
       setIsOffline(true);
@@ -321,6 +333,14 @@ export default function ReportsScreen({ route }) {
                 Customers ({metrics.customerSummary?.totalCustomers || 0})
               </Text>
             </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setReportTab('reviews')}
+              style={[styles.sectionToggleBtn, reportTab === 'reviews' && styles.sectionToggleBtnActive]}
+            >
+              <Text style={[styles.sectionToggleText, reportTab === 'reviews' && styles.sectionToggleTextActive]}>
+                Reviews{(reviewsSummary?.negativeCount || 0) > 0 ? ` (${reviewsSummary.negativeCount}!)` : ''}
+              </Text>
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -366,7 +386,85 @@ export default function ReportsScreen({ route }) {
             <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadReportData(); }} />
           }
         >
-          {reportTab === 'customers' ? (
+          {reportTab === 'reviews' ? (
+            <View>
+              <Text style={styles.sectionTitle}>Dish Ratings &amp; Negative Alerts</Text>
+              <View style={styles.grid}>
+                <View style={styles.metricTile}>
+                  <Text style={styles.metricTileValue}>
+                    {reviewsSummary?.avgRating ? `${reviewsSummary.avgRating.toFixed(1)}★` : '—'}
+                  </Text>
+                  <Text style={styles.metricTileLabel}>Avg Food Rating</Text>
+                </View>
+                <View style={styles.metricTile}>
+                  <Text style={styles.metricTileValue}>{reviewsSummary?.totalReviews || 0}</Text>
+                  <Text style={styles.metricTileLabel}>Total Reviews</Text>
+                </View>
+                <View style={[styles.metricTile, (reviewsSummary?.negativeCount || 0) > 0 && { borderColor: '#fca5a5', borderWidth: 1, backgroundColor: '#fef2f2' }]}>
+                  <Text style={[styles.metricTileValue, { color: '#dc2626' }]}>{reviewsSummary?.negativeCount || 0}</Text>
+                  <Text style={styles.metricTileLabel}>Negative Alerts</Text>
+                </View>
+              </View>
+
+              {(reviewsSummary?.negativeCount || 0) > 0 && (
+                <View style={[styles.card, { backgroundColor: '#fef2f2', borderColor: '#fecaca', borderWidth: 1 }]}>
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: '#b91c1c' }}>
+                    Negative Dish Alert ({reviewsSummary.negativeCount} low rating{reviewsSummary.negativeCount > 1 ? 's' : ''})
+                  </Text>
+                  <Text style={{ fontSize: 11, color: '#991b1b', marginTop: 3 }}>
+                    Flagged dishes:{' '}
+                    {(reviewsSummary.flaggedDishes || [])
+                      .slice(0, 4)
+                      .map((d) => `${d.menuItemName} (${d.negativeCount} low)`)
+                      .join(', ')}
+                  </Text>
+                  <Text style={{ fontSize: 10, color: '#7f1d1d', marginTop: 4 }}>
+                    Tip: Open Menu Management → Reviews to edit or delete any review.
+                  </Text>
+                </View>
+              )}
+
+              {dishReviews.length === 0 ? (
+                <View style={[styles.card, { alignItems: 'center', paddingVertical: 28 }]}>
+                  <Ionicons name="star-outline" size={32} color="#cbd5e1" style={{ marginBottom: 8 }} />
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: '#475569' }}>
+                    No dish ratings submitted yet
+                  </Text>
+                </View>
+              ) : (
+                dishReviews.map((rev) => {
+                  const isNeg = rev.rating <= 2;
+                  return (
+                    <View
+                      key={rev.id}
+                      style={[
+                        styles.card,
+                        isNeg && { backgroundColor: '#fef2f2', borderColor: '#fca5a5', borderWidth: 1.5 },
+                      ]}
+                    >
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                        <Text style={styles.topName}>{rev.menu_item_name}</Text>
+                        <Text style={{ fontSize: 12, fontWeight: '800', color: isNeg ? '#dc2626' : '#d97706' }}>
+                          {isNeg ? 'ALERT · ' : ''}{rev.rating}★
+                        </Text>
+                      </View>
+                      <Text style={styles.topSubtext}>By {rev.customer_name || 'Guest'}</Text>
+                      {!!rev.comment && (
+                        <Text style={{ fontSize: 12, color: '#334155', marginTop: 6 }}>
+                          &ldquo;{rev.comment}&rdquo;
+                        </Text>
+                      )}
+                      {!!rev.owner_reply && (
+                        <Text style={{ fontSize: 11, color: '#047857', marginTop: 4, fontWeight: '600' }}>
+                          Note: {rev.owner_reply}
+                        </Text>
+                      )}
+                    </View>
+                  );
+                })
+              )}
+            </View>
+          ) : reportTab === 'customers' ? (
             <View>
               <Text style={styles.sectionTitle}>Customer Analytics &amp; Retention ({getRangeLabel()})</Text>
               <View style={styles.grid}>

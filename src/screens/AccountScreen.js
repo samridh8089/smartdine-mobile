@@ -74,6 +74,12 @@ export default function AccountScreen({ route }) {
   const [cachedSpinRewards, setCachedSpinRewards] = useState([]);
   const [rewardAnalytics, setRewardAnalytics] = useState(null);
   const [rewardMenuItems, setRewardMenuItems] = useState([]);
+  const [mobileOffers, setMobileOffers] = useState([]);
+  const [newCouponTitle, setNewCouponTitle] = useState('');
+  const [newCouponCode, setNewCouponCode] = useState('');
+  const [newCouponValue, setNewCouponValue] = useState('');
+  const [newCouponType, setNewCouponType] = useState('percentage');
+  const [savingCoupon, setSavingCoupon] = useState(false);
 
   useEffect(() => {
     async function loadRest() {
@@ -269,10 +275,19 @@ export default function AccountScreen({ route }) {
     setRewardModalVisible(true);
     setLoadingRewardConfig(true);
     try {
-      const res = await fetchWithAuth(`/api/staff/customer-ux-settings?restaurantId=${encodeURIComponent(restaurantId)}`, {
-        method: 'GET',
-      });
+      const [res, offersRes] = await Promise.all([
+        fetchWithAuth(`/api/staff/customer-ux-settings?restaurantId=${encodeURIComponent(restaurantId)}`, {
+          method: 'GET',
+        }),
+        fetchWithAuth(`/api/staff/offers?restaurantId=${encodeURIComponent(restaurantId)}`, {
+          method: 'GET',
+        }).catch(() => null),
+      ]);
       const json = await res.json().catch(() => ({}));
+      if (offersRes?.ok) {
+        const offersJson = await offersRes.json().catch(() => ({}));
+        setMobileOffers(Array.isArray(offersJson?.offers) ? offersJson.offers : []);
+      }
       if (res.ok && json?.success) {
         setRewardMode(json.reward_mode || 'spin');
         const cfg = json.game_reward_config || {};
@@ -311,6 +326,87 @@ export default function AccountScreen({ route }) {
       }
       return next;
     });
+  };
+
+  const handleCreateMobileCoupon = async () => {
+    if (!restaurantId || savingCoupon) return;
+    const cleanCode = newCouponCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    const numericVal = Number(newCouponValue);
+    if (!cleanCode || !Number.isFinite(numericVal) || numericVal <= 0) {
+      Alert.alert('Invalid Coupon', 'Enter a valid promo code and positive discount value.');
+      return;
+    }
+    setSavingCoupon(true);
+    try {
+      const res = await fetchWithAuth('/api/staff/offers', {
+        method: 'POST',
+        headers: { 'x-restaurant-id': restaurantId },
+        body: JSON.stringify({
+          restaurantId,
+          title: newCouponTitle.trim() || `${cleanCode} Discount`,
+          code: cleanCode,
+          discount_type: newCouponType,
+          discount_value: numericVal,
+          min_order_amount: 0,
+          is_active: true,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || 'Failed to create coupon');
+      }
+      if (Array.isArray(json.offers)) setMobileOffers(json.offers);
+      setNewCouponTitle('');
+      setNewCouponCode('');
+      setNewCouponValue('');
+    } catch (e) {
+      Alert.alert('Coupon Error', e?.message || 'Could not create promo coupon.');
+    } finally {
+      setSavingCoupon(false);
+    }
+  };
+
+  const handleToggleMobileCoupon = async (offer) => {
+    if (!restaurantId || !offer?.id) return;
+    try {
+      const res = await fetchWithAuth('/api/staff/offers', {
+        method: 'PUT',
+        headers: { 'x-restaurant-id': restaurantId },
+        body: JSON.stringify({
+          restaurantId,
+          id: offer.id,
+          is_active: offer.is_active === false,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json?.success && Array.isArray(json.offers)) {
+        setMobileOffers(json.offers);
+      }
+    } catch (_) {}
+  };
+
+  const handleDeleteMobileCoupon = (offer) => {
+    if (!restaurantId || !offer?.id) return;
+    Alert.alert('Delete Coupon', `Remove promo code "${offer.code}"?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            const res = await fetchWithAuth('/api/staff/offers', {
+              method: 'DELETE',
+              headers: { 'x-restaurant-id': restaurantId },
+              body: JSON.stringify({ restaurantId, id: offer.id }),
+            });
+            const json = await res.json().catch(() => ({}));
+            if (res.ok && json?.success && Array.isArray(json.offers)) {
+              setMobileOffers(json.offers);
+            }
+          } catch (_) {}
+        },
+      },
+    ]);
   };
 
   const handleSaveRewardConfig = async () => {
@@ -581,8 +677,8 @@ export default function AccountScreen({ route }) {
                 <Ionicons name="game-controller-outline" size={20} color={COLORS.primary} />
               </View>
               <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={styles.menuItemText}>Customer Reward Game</Text>
-                <Text style={styles.menuItemSub}>Off / Spin Wheel / Trap Game, Stage Cap & Lives</Text>
+                <Text style={styles.menuItemText}>Offers, Coupons &amp; Rewards</Text>
+                <Text style={styles.menuItemSub}>Promo coupons, Spin Wheel &amp; Trap Game</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
             </TouchableOpacity>
@@ -941,7 +1037,7 @@ export default function AccountScreen({ route }) {
         <View style={styles.modalOverlay}>
           <View style={[styles.modalCard, { maxHeight: '88%', maxWidth: 440 }]}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <Text style={styles.modalTitle}>Customer Reward Game</Text>
+              <Text style={styles.modalTitle}>Offers, Coupons &amp; Rewards</Text>
               <TouchableOpacity onPress={() => setRewardModalVisible(false)} style={{ padding: 4 }}>
                 <Ionicons name="close" size={20} color="#64748b" />
               </TouchableOpacity>
@@ -1265,6 +1361,87 @@ export default function AccountScreen({ route }) {
                     ))}
                   </View>
                 )}
+
+                {/* PROMO COUPONS (Offers & Discounts Parity) */}
+                <View style={{ marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#e2e8f0' }}>
+                  <Text style={styles.fieldLabel}>PROMO COUPONS ({mobileOffers.length})</Text>
+
+                  <View style={{ flexDirection: 'row', gap: 6, marginBottom: 8 }}>
+                    <TextInput
+                      style={[styles.input, { flex: 1.3, marginBottom: 0, paddingVertical: 6 }]}
+                      placeholder="Code (e.g. SAVE10)"
+                      autoCapitalize="characters"
+                      value={newCouponCode}
+                      onChangeText={setNewCouponCode}
+                    />
+                    <TextInput
+                      style={[styles.input, { flex: 0.9, marginBottom: 0, paddingVertical: 6 }]}
+                      placeholder="Value"
+                      keyboardType="numeric"
+                      value={newCouponValue}
+                      onChangeText={setNewCouponValue}
+                    />
+                    <TouchableOpacity
+                      onPress={() => setNewCouponType(t => (t === 'percentage' ? 'flat' : 'percentage'))}
+                      style={{ paddingHorizontal: 10, justifyContent: 'center', borderRadius: 8, backgroundColor: '#e2e8f0' }}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: '#0f172a' }}>
+                        {newCouponType === 'percentage' ? '%' : '₹'}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={handleCreateMobileCoupon}
+                      disabled={savingCoupon}
+                      style={{ paddingHorizontal: 12, justifyContent: 'center', borderRadius: 8, backgroundColor: COLORS.primary }}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: '#ffffff' }}>
+                        {savingCoupon ? '...' : '+ Add'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  {mobileOffers.map((offer) => (
+                    <View
+                      key={offer.id}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        backgroundColor: offer.is_active !== false ? '#f8fafc' : '#f1f5f9',
+                        padding: 8,
+                        borderRadius: 8,
+                        borderWidth: 1,
+                        borderColor: '#e2e8f0',
+                        marginBottom: 6,
+                      }}
+                    >
+                      <View style={{ flex: 1, paddingRight: 8 }}>
+                        <Text style={{ fontSize: 12, fontWeight: '800', color: '#0f172a' }}>
+                          {offer.code} · {offer.discount_type === 'flat' ? `₹${offer.discount_value}` : `${offer.discount_value}%`} OFF
+                        </Text>
+                        <Text style={{ fontSize: 10, color: '#64748b' }} numberOfLines={1}>
+                          {offer.title} {offer.is_active === false ? '· PAUSED' : '· ACTIVE'}
+                        </Text>
+                      </View>
+                      <View style={{ flexDirection: 'row', gap: 6 }}>
+                        <TouchableOpacity
+                          onPress={() => handleToggleMobileCoupon(offer)}
+                          style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: offer.is_active !== false ? '#ecfdf5' : '#e2e8f0' }}
+                        >
+                          <Text style={{ fontSize: 10, fontWeight: '800', color: offer.is_active !== false ? '#059669' : '#475569' }}>
+                            {offer.is_active !== false ? 'ON' : 'OFF'}
+                          </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => handleDeleteMobileCoupon(offer)}
+                          style={{ paddingHorizontal: 6, paddingVertical: 4, borderRadius: 6, backgroundColor: '#fee2e2' }}
+                        >
+                          <Ionicons name="trash-outline" size={14} color="#dc2626" />
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ))}
+                </View>
               </ScrollView>
             )}
 

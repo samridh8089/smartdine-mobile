@@ -62,6 +62,25 @@ export default function MenuMobileScreen({ route, navigation }) {
   const [dishEditForm, setDishEditForm] = useState({ name: '', price: '', category_name: '', description: '', is_veg: true });
   const [isProvisioningModalVisible, setIsProvisioningModalVisible] = useState(false);
 
+  // Dish Reviews & Negative Feedback Moderation States
+  const [dishReviews, setDishReviews] = useState([]);
+  const [reviewsSummary, setReviewsSummary] = useState({
+    totalReviews: 0,
+    avgRating: 0,
+    negativeCount: 0,
+    mixedCount: 0,
+    positiveCount: 0,
+    flaggedDishes: [],
+  });
+  const [reviewsModalVisible, setReviewsModalVisible] = useState(false);
+  const [reviewFilter, setReviewFilter] = useState('all'); // 'all' | 'negative' | 'positive'
+  const [editingReview, setEditingReview] = useState(null);
+  const [editReviewRating, setEditReviewRating] = useState(5);
+  const [editReviewComment, setEditReviewComment] = useState('');
+  const [editReviewOwnerReply, setEditReviewOwnerReply] = useState('');
+  const [editReviewHidden, setEditReviewHidden] = useState(false);
+  const [savingReviewEdit, setSavingReviewEdit] = useState(false);
+
   // Fetch missing restaurant_id if not in profile params
   useEffect(() => {
     async function fetchMissingRestaurantId() {
@@ -119,11 +138,12 @@ export default function MenuMobileScreen({ route, navigation }) {
         setMenuItems(itemData || []);
       }
 
-      // 3. Fetch live recipe stock status AND dietary/add-on metadata
+      // 3. Fetch live recipe stock status, dietary/add-on metadata, and dish reviews
       try {
-        const [stockRes, uxRes] = await Promise.all([
+        const [stockRes, uxRes, revRes] = await Promise.all([
           fetchWithAuth(`/api/public/menu-stock?restaurantId=${restaurantId}`).catch(() => null),
           fetchWithAuth(`/api/staff/customer-ux-settings?restaurantId=${restaurantId}`).catch(() => null),
+          fetchWithAuth(`/api/staff/reviews?restaurantId=${restaurantId}`).catch(() => null),
         ]);
         if (stockRes?.ok) {
           const stockJson = await stockRes.json().catch(() => ({}));
@@ -138,6 +158,15 @@ export default function MenuMobileScreen({ route, navigation }) {
           }
           if (uxJson?.menu_addons && typeof uxJson.menu_addons === 'object') {
             setAddonGroupsMap(uxJson.menu_addons);
+          }
+        }
+        if (revRes?.ok) {
+          const revJson = await revRes.json().catch(() => ({}));
+          if (Array.isArray(revJson?.reviews)) {
+            setDishReviews(revJson.reviews);
+          }
+          if (revJson?.summary) {
+            setReviewsSummary(revJson.summary);
           }
         }
       } catch (_) {}
@@ -890,6 +919,75 @@ export default function MenuMobileScreen({ route, navigation }) {
     return cat ? cat.name : 'General';
   };
 
+  const handleOpenEditReview = (rev) => {
+    setEditingReview(rev);
+    setEditReviewRating(rev.rating || 5);
+    setEditReviewComment(rev.comment || '');
+    setEditReviewOwnerReply(rev.owner_reply || '');
+    setEditReviewHidden(Boolean(rev.is_hidden));
+  };
+
+  const handleSaveReviewEdit = async () => {
+    if (!editingReview || savingReviewEdit || !restaurantId) return;
+    setSavingReviewEdit(true);
+    try {
+      const res = await fetchWithAuth('/api/staff/reviews', {
+        method: 'PATCH',
+        headers: { 'x-restaurant-id': restaurantId },
+        body: JSON.stringify({
+          restaurantId,
+          reviewId: editingReview.id,
+          rating: editReviewRating,
+          comment: editReviewComment,
+          ownerReply: editReviewOwnerReply,
+          isHidden: editReviewHidden,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || 'Failed to update review');
+      }
+      if (Array.isArray(json.reviews)) setDishReviews(json.reviews);
+      if (json.summary) setReviewsSummary(json.summary);
+      setEditingReview(null);
+    } catch (e) {
+      Alert.alert('Update Failed', e?.message || 'Could not update review.');
+    } finally {
+      setSavingReviewEdit(false);
+    }
+  };
+
+  const handleDeleteReview = (rev) => {
+    Alert.alert(
+      'Delete Review',
+      `Delete feedback for "${rev.menu_item_name}" permanently?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              const res = await fetchWithAuth('/api/staff/reviews', {
+                method: 'DELETE',
+                headers: { 'x-restaurant-id': restaurantId },
+                body: JSON.stringify({ restaurantId, reviewId: rev.id }),
+              });
+              const json = await res.json().catch(() => ({}));
+              if (!res.ok || !json?.success) {
+                throw new Error(json?.error || 'Failed to delete review');
+              }
+              if (Array.isArray(json.reviews)) setDishReviews(json.reviews);
+              if (json.summary) setReviewsSummary(json.summary);
+            } catch (e) {
+              Alert.alert('Delete Failed', e?.message || 'Could not delete review.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const renderItem = ({ item }) => {
     const variants = item.menu_item_variants || item.variants || [];
     const dMeta = dietaryMetaMap?.[item.id] || {};
@@ -1033,13 +1131,45 @@ export default function MenuMobileScreen({ route, navigation }) {
             {menuItems.length} items · {categories.length} Menu
           </Text>
         </View>
-        <TouchableOpacity
-          style={styles.refreshBtn}
-          onPress={() => { setRefreshing(true); loadMenuData(); }}
-          activeOpacity={0.7}
-        >
-          <Feather name="refresh-cw" size={18} color={COLORS.primary} />
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <TouchableOpacity
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+              paddingHorizontal: 10,
+              paddingVertical: 7,
+              borderRadius: 10,
+              backgroundColor: (reviewsSummary?.negativeCount || 0) > 0 ? '#fee2e2' : '#fffbeb',
+              borderWidth: 1,
+              borderColor: (reviewsSummary?.negativeCount || 0) > 0 ? '#fca5a5' : '#fde68a',
+            }}
+            onPress={() => setReviewsModalVisible(true)}
+            activeOpacity={0.7}
+          >
+            <Ionicons
+              name={(reviewsSummary?.negativeCount || 0) > 0 ? 'warning' : 'star'}
+              size={14}
+              color={(reviewsSummary?.negativeCount || 0) > 0 ? '#dc2626' : '#d97706'}
+            />
+            <Text style={{
+              fontSize: 11,
+              fontWeight: '800',
+              color: (reviewsSummary?.negativeCount || 0) > 0 ? '#b91c1c' : '#92400e',
+            }}>
+              {(reviewsSummary?.negativeCount || 0) > 0
+                ? `${reviewsSummary.negativeCount} Alert`
+                : `Reviews (${reviewsSummary?.totalReviews || 0})`}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.refreshBtn}
+            onPress={() => { setRefreshing(true); loadMenuData(); }}
+            activeOpacity={0.7}
+          >
+            <Feather name="refresh-cw" size={18} color={COLORS.primary} />
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Top Action Buttons (Add Dish + Smart Menu AI) */}
@@ -1975,6 +2105,241 @@ export default function MenuMobileScreen({ route, navigation }) {
             >
               <Text style={{ fontSize: 12, fontWeight: '700', color: '#475569' }}>Close & Retry</Text>
             </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* DISH REVIEWS & NEGATIVE FEEDBACK MODERATION MODAL */}
+      <Modal
+        visible={reviewsModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => {
+          setEditingReview(null);
+          setReviewsModalVisible(false);
+        }}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { maxHeight: '90%' }]}>
+            <View style={styles.modalHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.modalTitle}>Dish Ratings &amp; Negative Alerts</Text>
+                <Text style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                  Avg {reviewsSummary?.avgRating ? reviewsSummary.avgRating.toFixed(1) : '—'}★ · {reviewsSummary?.totalReviews || 0} reviews · {reviewsSummary?.negativeCount || 0} negative
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => {
+                  setEditingReview(null);
+                  setReviewsModalVisible(false);
+                }}
+                style={styles.modalCloseBtn}
+              >
+                <Ionicons name="close" size={20} color="#64748b" />
+              </TouchableOpacity>
+            </View>
+
+            {editingReview ? (
+              <ScrollView style={{ maxHeight: 440 }} showsVerticalScrollIndicator={false}>
+                <Text style={{ fontSize: 14, fontWeight: '800', color: '#0f172a', marginBottom: 8 }}>
+                  Edit Feedback: {editingReview.menu_item_name}
+                </Text>
+
+                <Text style={styles.inputLabel}>Star Rating</Text>
+                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <TouchableOpacity
+                      key={star}
+                      onPress={() => setEditReviewRating(star)}
+                      style={{
+                        flex: 1,
+                        paddingVertical: 8,
+                        borderRadius: 8,
+                        alignItems: 'center',
+                        backgroundColor: editReviewRating === star ? '#f59e0b' : '#f1f5f9',
+                      }}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: editReviewRating === star ? '#ffffff' : '#334155' }}>
+                        {star}★
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                <Text style={styles.inputLabel}>Customer Comment</Text>
+                <TextInput
+                  style={[styles.textInput, { height: 70, textAlignVertical: 'top' }]}
+                  multiline
+                  value={editReviewComment}
+                  onChangeText={setEditReviewComment}
+                  placeholder="Review comment..."
+                />
+
+                <Text style={styles.inputLabel}>Owner Follow-up Note (Optional)</Text>
+                <TextInput
+                  style={styles.textInput}
+                  value={editReviewOwnerReply}
+                  onChangeText={setEditReviewOwnerReply}
+                  placeholder="e.g. Checked with chef — fixed seasoning"
+                />
+
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
+                  <Text style={[styles.inputLabel, { marginTop: 0 }]}>Hide from Customer Menu</Text>
+                  <Switch
+                    value={editReviewHidden}
+                    onValueChange={setEditReviewHidden}
+                    trackColor={{ false: '#e2e8f0', true: '#fecaca' }}
+                    thumbColor={editReviewHidden ? '#dc2626' : '#94a3b8'}
+                  />
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
+                  <TouchableOpacity
+                    style={[styles.modalSubmitBtn, { flex: 1, backgroundColor: '#f1f5f9', marginTop: 0 }]}
+                    onPress={() => setEditingReview(null)}
+                  >
+                    <Text style={{ fontWeight: '700', color: '#475569' }}>Cancel</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.modalSubmitBtn, { flex: 1.5, marginTop: 0 }]}
+                    onPress={handleSaveReviewEdit}
+                    disabled={savingReviewEdit}
+                  >
+                    {savingReviewEdit ? (
+                      <ActivityIndicator color="#ffffff" size="small" />
+                    ) : (
+                      <Text style={styles.modalSubmitBtnText}>Save Review</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </ScrollView>
+            ) : (
+              <>
+                {(reviewsSummary?.negativeCount || 0) > 0 && (
+                  <View style={{ backgroundColor: '#fef2f2', borderWidth: 1, borderColor: '#fecaca', borderRadius: 12, padding: 10, marginBottom: 10 }}>
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: '#b91c1c' }}>
+                      Negative Feedback Alert ({reviewsSummary.negativeCount} low ratings)
+                    </Text>
+                    <Text style={{ fontSize: 11, color: '#991b1b', marginTop: 2 }}>
+                      Flagged:{' '}
+                      {(reviewsSummary.flaggedDishes || [])
+                        .slice(0, 3)
+                        .map((d) => `${d.menuItemName} (${d.negativeCount})`)
+                        .join(', ')}
+                    </Text>
+                  </View>
+                )}
+
+                <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10 }}>
+                  {[
+                    { id: 'all', label: `All (${reviewsSummary?.totalReviews || 0})` },
+                    { id: 'negative', label: `Negative (${reviewsSummary?.negativeCount || 0})` },
+                    { id: 'positive', label: `Positive (${reviewsSummary?.positiveCount || 0})` },
+                  ].map((pill) => {
+                    const active = reviewFilter === pill.id;
+                    return (
+                      <TouchableOpacity
+                        key={pill.id}
+                        style={[
+                          styles.catSelectChip,
+                          active && { backgroundColor: pill.id === 'negative' ? '#dc2626' : COLORS.primary, borderWidth: 1, borderColor: 'transparent' }
+                        ]}
+                        onPress={() => setReviewFilter(pill.id)}
+                      >
+                        <Text style={[styles.catSelectChipText, active && { color: '#ffffff', fontWeight: '800' }]}>
+                          {pill.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <ScrollView style={{ maxHeight: 400 }} showsVerticalScrollIndicator={false}>
+                  {(() => {
+                    const list = dishReviews.filter((r) => {
+                      if (reviewFilter === 'negative') return r.rating <= 2;
+                      if (reviewFilter === 'positive') return r.rating >= 4;
+                      return true;
+                    });
+                    if (list.length === 0) {
+                      return (
+                        <View style={{ paddingVertical: 30, alignItems: 'center' }}>
+                          <Ionicons name="chatbubble-ellipses-outline" size={32} color="#cbd5e1" />
+                          <Text style={{ fontSize: 13, fontWeight: '700', color: '#64748b', marginTop: 8 }}>
+                            No dish reviews found
+                          </Text>
+                        </View>
+                      );
+                    }
+                    return list.map((rev) => {
+                      const isNeg = rev.rating <= 2;
+                      return (
+                        <View
+                          key={rev.id}
+                          style={{
+                            padding: 12,
+                            borderRadius: 12,
+                            marginBottom: 10,
+                            borderWidth: isNeg ? 1.5 : 1,
+                            borderColor: isNeg ? '#fca5a5' : '#e2e8f0',
+                            backgroundColor: isNeg ? '#fef2f2' : '#f8fafc',
+                          }}
+                        >
+                          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                            <Text style={{ fontSize: 14, fontWeight: '800', color: '#0f172a', flex: 1 }}>
+                              {rev.menu_item_name}
+                            </Text>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                              {isNeg && (
+                                <View style={{ backgroundColor: '#dc2626', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
+                                  <Text style={{ fontSize: 9, fontWeight: '800', color: '#ffffff' }}>ALERT</Text>
+                                </View>
+                              )}
+                              <View style={{ backgroundColor: '#fffbeb', borderWidth: 1, borderColor: '#fde68a', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
+                                <Text style={{ fontSize: 11, fontWeight: '800', color: '#b45309' }}>{rev.rating}★</Text>
+                              </View>
+                            </View>
+                          </View>
+
+                          <Text style={{ fontSize: 11, color: '#64748b', marginBottom: 4 }}>
+                            By {rev.customer_name || 'Guest'} {rev.is_hidden ? '· Hidden' : ''} {rev.edited_by_owner ? '· Edited' : ''}
+                          </Text>
+
+                          {!!rev.comment && (
+                            <Text style={{ fontSize: 12, color: '#334155', marginBottom: 6 }}>
+                              &ldquo;{rev.comment}&rdquo;
+                            </Text>
+                          )}
+
+                          {!!rev.owner_reply && (
+                            <Text style={{ fontSize: 11, color: '#047857', fontWeight: '600', marginBottom: 6 }}>
+                              Note: {rev.owner_reply}
+                            </Text>
+                          )}
+
+                          <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+                            <TouchableOpacity
+                              style={[styles.modalEditBtn, { paddingVertical: 6 }]}
+                              onPress={() => handleOpenEditReview(rev)}
+                            >
+                              <Ionicons name="create-outline" size={14} color="#2563eb" />
+                              <Text style={styles.modalEditBtnText}>Edit</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={[styles.modalDeleteBtn, { paddingVertical: 6 }]}
+                              onPress={() => handleDeleteReview(rev)}
+                            >
+                              <Ionicons name="trash-outline" size={14} color="#dc2626" />
+                              <Text style={styles.modalDeleteBtnText}>Delete</Text>
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                      );
+                    });
+                  })()}
+                </ScrollView>
+              </>
+            )}
           </View>
         </View>
       </Modal>
