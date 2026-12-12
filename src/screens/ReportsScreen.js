@@ -520,13 +520,11 @@ export default function ReportsScreen({ route }) {
                       <Text style={styles.topRev}>{formatCurrency(cust.totalSpent)}</Text>
                     </View>
 
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: cust.phone ? 10 : 0 }}>
-                      {(cust.channels || []).map((ch) => (
-                        <View key={ch} style={styles.channelBadge}>
-                          <Text style={styles.channelBadgeText}>{ch}</Text>
-                        </View>
-                      ))}
-                    </View>
+                    {(cust.channels || []).length > 0 && (
+                      <Text style={{ fontSize: 11, fontWeight: '600', color: '#475569', marginBottom: cust.phone ? 8 : 0 }}>
+                        {(cust.channels || []).join(' · ')}
+                      </Text>
+                    )}
 
                     {!!cust.phone && (
                       <View style={{ flexDirection: 'row', gap: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#f1f5f9' }}>

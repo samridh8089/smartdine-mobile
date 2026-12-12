@@ -509,11 +509,9 @@ export default function StaffManagementScreen({ route, navigation }) {
             {!!st.phone && <Text style={styles.staffPhone}>{st.phone}</Text>}
           </View>
           <View style={styles.roleContainer}>
-            <View style={[styles.roleBadge, { backgroundColor: getRoleColor(st.role).bg }]}>
-              <Text style={[styles.roleText, { color: getRoleColor(st.role).text }]}>
-                {st.role?.toUpperCase()}
-              </Text>
-            </View>
+            <Text style={{ fontSize: 11, fontWeight: '700', color: getRoleColor(st.role).text, textTransform: 'capitalize' }}>
+              {st.role?.replace(/_/g, ' ')}
+            </Text>
             {st.role === 'supervisor' && (
               <Text style={styles.deptText}>Dept: {st.department || 'All'}</Text>
             )}
@@ -521,25 +519,22 @@ export default function StaffManagementScreen({ route, navigation }) {
         </View>
 
         {(attToday || staffOrderCount > 0) && (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 6 }}>
             {attToday?.punch_in_time && !attToday?.punch_out_time && (
-              <View style={{ backgroundColor: '#ecfdf5', borderColor: '#a7f3d0', borderWidth: 1, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 }}>
-                <Text style={{ fontSize: 10, fontWeight: '700', color: '#047857' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#10b981' }} />
+                <Text style={{ fontSize: 11, fontWeight: '600', color: '#047857' }}>
                   On Duty · {formatExactTimeOnly(attToday.punch_in_time)}
                 </Text>
               </View>
             )}
             {attToday?.punch_out_time && (
-              <View style={{ backgroundColor: '#f1f5f9', borderColor: '#cbd5e1', borderWidth: 1, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 }}>
-                <Text style={{ fontSize: 10, fontWeight: '700', color: '#475569' }}>Shift Done</Text>
-              </View>
+              <Text style={{ fontSize: 11, fontWeight: '500', color: '#64748b' }}>Shift Done</Text>
             )}
             {staffOrderCount > 0 && (
-              <View style={{ backgroundColor: '#eff6ff', borderColor: '#bfdbfe', borderWidth: 1, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 }}>
-                <Text style={{ fontSize: 10, fontWeight: '700', color: '#1d4ed8' }}>
-                  {staffOrderCount} {staffOrderCount === 1 ? 'order' : 'orders'} today
-                </Text>
-              </View>
+              <Text style={{ fontSize: 11, fontWeight: '600', color: '#1d4ed8' }}>
+                {(attToday?.punch_in_time || attToday?.punch_out_time) ? '· ' : ''}{staffOrderCount} {staffOrderCount === 1 ? 'order' : 'orders'} today
+              </Text>
             )}
           </View>
         )}

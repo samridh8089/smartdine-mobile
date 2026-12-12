@@ -266,14 +266,18 @@ export default function AttendanceMobileScreen({ route, navigation }) {
               {(profile?.role || 'Staff').toUpperCase()} • {profile?.restaurant_name || 'Restaurant'}
             </Text>
           </View>
-          <View style={[
-            styles.statusPill,
-            isPunchedOut ? styles.pillCompleted : isPunchedIn ? styles.pillActive : styles.pillPending
-          ]}>
-            <Text style={[
-              styles.statusPillText,
-              isPunchedOut ? styles.pillCompletedText : isPunchedIn ? styles.pillActiveText : styles.pillPendingText
-            ]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+            <View style={{
+              width: 7,
+              height: 7,
+              borderRadius: 4,
+              backgroundColor: isPunchedOut ? '#64748b' : isPunchedIn ? '#059669' : '#d97706'
+            }} />
+            <Text style={{
+              fontSize: 12,
+              fontWeight: '700',
+              color: isPunchedOut ? '#475569' : isPunchedIn ? '#047857' : '#b45309'
+            }}>
               {isPunchedOut ? 'Duty Completed' : isPunchedIn ? 'On Duty' : 'Not Punched'}
             </Text>
           </View>

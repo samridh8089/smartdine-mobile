@@ -359,8 +359,9 @@ export default function WaiterOrdersScreen({ route }) {
             <View><Text style={styles.tableName}>{tableName}</Text><Text style={{ fontSize: 11, fontWeight: '700', color: '#64748b' }}>#{getFormattedOrderId(item, profile?.restaurant_name || '')}</Text></View>
           </View>
 
-          <View style={[styles.statusBadge, { backgroundColor: isReady ? '#8b5cf620' : '#06b6d420' }]}>
-            <Text style={[styles.statusBadgeText, { color: isReady ? '#8b5cf6' : '#06b6d4' }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: isReady ? '#8b5cf6' : '#06b6d4' }} />
+            <Text style={{ fontSize: 11, fontWeight: '700', color: isReady ? '#7c3aed' : '#0891b2' }}>
               {getStatusLabel(item.status)}
             </Text>
           </View>
@@ -410,9 +411,9 @@ export default function WaiterOrdersScreen({ route }) {
                 )}
               </TouchableOpacity>
             ) : (
-              <View style={styles.servedBadge}>
-                <Ionicons name="checkmark-circle" size={16} color="#22c55e" style={{ marginRight: 4 }} />
-                <Text style={styles.servedBadgeText}>Served</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Ionicons name="checkmark-circle" size={16} color="#16a34a" />
+                <Text style={{ fontSize: 12, fontWeight: '700', color: '#15803d' }}>Served</Text>
               </View>
             )}
           </View>

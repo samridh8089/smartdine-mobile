@@ -1427,24 +1427,20 @@ export default function OrdersScreen({ route }) {
                 <Text style={styles.totalValue}>{formatCurrency(getAuthoritativeOrderTotal(selectedOrder))}</Text>
               </View>
 
-              <View style={styles.paymentBadgeRow}>
-                <View style={[
-                  styles.payBadge,
-                  { backgroundColor: selectedOrder.payment_status === 'paid' ? '#dcfce7' : '#fef3c7' }
-                ]}>
-                  <Ionicons
-                    name={selectedOrder.payment_status === 'paid' ? 'checkmark-circle' : 'time-outline'}
-                    size={16}
-                    color={selectedOrder.payment_status === 'paid' ? '#16a34a' : '#d97706'}
-                    style={{ marginRight: 6 }}
-                  />
-                  <Text style={[
-                    styles.payBadgeText,
-                    { color: selectedOrder.payment_status === 'paid' ? '#15803d' : '#b45309' }
-                  ]}>
-                    {selectedOrder.payment_status === 'paid' ? 'Payment Verified' : 'Payment Pending'}
-                  </Text>
-                </View>
+              <View style={[styles.paymentBadgeRow, { flexDirection: 'row', alignItems: 'center' }]}>
+                <Ionicons
+                  name={selectedOrder.payment_status === 'paid' ? 'checkmark-circle' : 'time-outline'}
+                  size={16}
+                  color={selectedOrder.payment_status === 'paid' ? '#16a34a' : '#d97706'}
+                  style={{ marginRight: 6 }}
+                />
+                <Text style={{
+                  fontSize: 13,
+                  fontWeight: '700',
+                  color: selectedOrder.payment_status === 'paid' ? '#15803d' : '#b45309'
+                }}>
+                  {selectedOrder.payment_status === 'paid' ? 'Payment Verified' : 'Payment Pending'}
+                </Text>
               </View>
 
               {getActionButtons(selectedOrder)}

@@ -560,9 +560,9 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
               />
             </TouchableOpacity>
 
-            <View style={styles.roleBadge}>
-              <Text style={styles.roleText}>{profile?.role?.toUpperCase() || 'OWNER'}</Text>
-            </View>
+            <Text style={{ fontSize: 11, fontWeight: '700', color: '#475569', letterSpacing: 0.4 }}>
+              {profile?.role?.toUpperCase() || 'OWNER'}
+            </Text>
 
             <TouchableOpacity
               style={styles.logoutBtn}
@@ -819,8 +819,9 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
               <View key={order.id} style={styles.recentCard}>
                 <View style={styles.recentCardTop}>
                   <Text style={styles.recentTableName}>{order.table_name || `Order #${order.id.slice(0, 4)}`}</Text>
-                  <View style={[styles.statusBadge, { backgroundColor: statusColor + '20' }]}>
-                    <Text style={[styles.statusBadgeText, { color: statusColor }]}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                    <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: statusColor }} />
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: statusColor }}>
                       {getStatusLabel(order.status)}
                     </Text>
                   </View>
@@ -952,9 +953,9 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
                         <Text style={styles.modalItemTitle}>{dish.name}</Text>
                         <Text style={styles.modalItemSubtitle}>{dish.categories?.name || 'Menu Item'}</Text>
                       </View>
-                      <View style={styles.modalBadgeAmber}>
-                        <Text style={styles.modalBadgeAmberText}>Why Unavailable?</Text>
-                      </View>
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#b45309' }}>
+                        Why Unavailable? ›
+                      </Text>
                     </TouchableOpacity>
                   ))}
                 </View>
@@ -1262,11 +1263,9 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
                   <View key={order.id || idx} style={styles.cancelOrderItem}>
                     <View style={styles.cancelOrderTop}>
                       <Text style={styles.cancelOrderTable}>{order.table_name || `Order #${(order.id || '').slice(0, 4)}`}</Text>
-                      <View style={[styles.cancelPayBadge, isPaid ? styles.cancelPayBadgePaid : styles.cancelPayBadgeUnpaid]}>
-                        <Text style={[styles.cancelPayBadgeText, isPaid ? styles.cancelPayBadgeTextPaid : styles.cancelPayBadgeTextUnpaid]}>
-                          {isPaid ? 'PAID (Covered)' : 'UNPAID (Loss)'}
-                        </Text>
-                      </View>
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: isPaid ? '#047857' : '#be123c' }}>
+                        {isPaid ? 'Paid (Covered)' : 'Unpaid (Loss)'}
+                      </Text>
                     </View>
 
                     <Text style={styles.cancelOrderReason}>Reason: "{reason}"</Text>

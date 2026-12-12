@@ -370,9 +370,9 @@ export default function WaiterCallsScreen({ route }) {
           )}
 
           {item.status === 'completed' && (
-            <View style={styles.resolvedBadge}>
-              <Ionicons name="checkmark-circle" size={16} color="#22c55e" style={{ marginRight: 4 }} />
-              <Text style={styles.resolvedBadgeText}>Resolved</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Ionicons name="checkmark-circle" size={16} color="#16a34a" />
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#15803d' }}>Resolved</Text>
             </View>
           )}
         </View>
@@ -390,8 +390,9 @@ export default function WaiterCallsScreen({ route }) {
         </View>
 
         {pendingCount > 0 && (
-          <View style={[styles.alertBadge, { marginRight: 8 }]}>
-            <Text style={styles.alertBadgeText}>{pendingCount} NEW</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginRight: 8 }}>
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#dc2626' }} />
+            <Text style={{ fontSize: 12, fontWeight: '700', color: '#dc2626' }}>{pendingCount} new</Text>
           </View>
         )}
 

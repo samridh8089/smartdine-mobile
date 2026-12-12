@@ -1062,9 +1062,9 @@ export default function OwnerSignupScreen({ navigation }) {
                     onPress={() => setSelectedPlan(p.id)}
                   >
                     {p.badge && (
-                      <View style={styles.planBadge}>
-                        <Text style={styles.planBadgeText}>{p.badge}</Text>
-                      </View>
+                      <Text style={{ fontSize: 10, fontWeight: '800', color: '#059669', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 4 }}>
+                        {p.badge}
+                      </Text>
                     )}
 
                     <View style={styles.planCardHeader}>

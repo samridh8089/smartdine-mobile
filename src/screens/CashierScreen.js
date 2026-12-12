@@ -302,9 +302,9 @@ export default function CashierScreen({ route }) {
                   </View>
 
         {markedCount > 0 && (
-          <View style={styles.alertBadge}>
-            <Ionicons name="alert-circle" size={14} color="#fff" style={{ marginRight: 4 }} />
-            <Text style={styles.alertBadgeText}>{markedCount} to verify</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <Ionicons name="alert-circle" size={14} color="#dc2626" />
+            <Text style={{ fontSize: 12, fontWeight: '700', color: '#dc2626' }}>{markedCount} to verify</Text>
           </View>
         )}
       </View>
@@ -364,8 +364,9 @@ export default function CashierScreen({ route }) {
                     <View><Text style={styles.tableName}>{tableName}</Text><Text style={{ fontSize: 11, fontWeight: '700', color: '#64748b' }}>#{getFormattedOrderId(item, profile?.restaurant_name || '')}</Text></View>
                   </View>
 
-                  <View style={[styles.statusBadge, { backgroundColor: statusColor + '20' }]}>
-                    <Text style={[styles.statusBadgeText, { color: statusColor }]}>{getStatusLabel(item.status)}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                    <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: statusColor }} />
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: statusColor }}>{getStatusLabel(item.status)}</Text>
                   </View>
                 </View>
 

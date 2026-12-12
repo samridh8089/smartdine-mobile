@@ -221,9 +221,9 @@ export default function SubscriptionScreen({ route, navigation }) {
           {/* Current Active Plan Status Banner */}
           <View style={styles.currentPlanCard}>
             <View style={styles.planBadgeRow}>
-              <View style={[styles.activeStatusPill, { backgroundColor: currentStatus === 'active' ? '#ecfdf5' : '#fffbeb' }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <View style={[styles.statusDot, { backgroundColor: currentStatus === 'active' ? '#059669' : '#d97706' }]} />
-                <Text style={[styles.statusPillText, { color: currentStatus === 'active' ? '#047857' : '#b45309' }]}>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: currentStatus === 'active' ? '#047857' : '#b45309' }}>
                   {currentStatus.toUpperCase()} PLAN
                 </Text>
               </View>
@@ -337,9 +337,9 @@ export default function SubscriptionScreen({ route, navigation }) {
                 ]}
               >
                 {plan.id === 'pro' && (
-                  <View style={styles.popularBadge}>
-                    <Text style={styles.popularBadgeText}>MOST POPULAR</Text>
-                  </View>
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: '#059669', letterSpacing: 0.6, marginBottom: 4 }}>
+                    MOST POPULAR
+                  </Text>
                 )}
 
                 <View style={styles.planCardHeader}>
@@ -357,9 +357,9 @@ export default function SubscriptionScreen({ route, navigation }) {
                   </View>
 
                   {isCurrent && (
-                    <View style={styles.currentBadge}>
-                      <Ionicons name="checkmark-circle" size={16} color="#059669" />
-                      <Text style={styles.currentBadgeText}>Current Plan</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                      <Ionicons name="checkmark-circle" size={15} color="#059669" />
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: '#059669' }}>Current Plan</Text>
                     </View>
                   )}
                 </View>

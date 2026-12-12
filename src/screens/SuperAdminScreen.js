@@ -185,9 +185,9 @@ export default function SuperAdminScreen({ navigation, route }) {
             <View style={styles.restCard}>
               <View style={styles.cardHeader}>
                 <Text style={styles.restName}>{item.name}</Text>
-                <View style={styles.planBadge}>
-                  <Text style={styles.planBadgeText}>{item.subscription_plan || 'PRO'}</Text>
-                </View>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: '#4f46e5', textTransform: 'uppercase' }}>
+                  {item.subscription_plan || 'PRO'}
+                </Text>
               </View>
 
               <Text style={styles.slugText}>Slug: {item.slug || 'n/a'}</Text>

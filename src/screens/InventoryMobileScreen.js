@@ -1235,8 +1235,9 @@ export default function InventoryMobileScreen({ route, navigation }) {
     return (
       <View style={styles.ledgerCard}>
         <View style={styles.ledgerTop}>
-          <View style={[styles.ledgerBadge, { backgroundColor: typeColor + '15' }]}>
-            <Text style={[styles.ledgerBadgeText, { color: typeColor }]}>{type}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: typeColor }} />
+            <Text style={{ fontSize: 11, fontWeight: '700', color: typeColor }}>{type}</Text>
           </View>
           <Text style={styles.ledgerTime}>
             {new Date(tx.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' })}

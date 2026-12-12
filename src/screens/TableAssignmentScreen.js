@@ -253,14 +253,14 @@ export default function TableAssignmentScreen({ route, navigation }) {
               </Text>
             </View>
           </View>
-          <View style={{ alignItems: 'flex-end', gap: 4 }}>
-            <View style={[styles.rosterStatusBadge, { backgroundColor: statusBg }]}>
+          <View style={{ alignItems: 'flex-end', gap: 2 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
               <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
               <Text style={[styles.rosterStatusText, { color: statusColor }]}>{statusLabel}</Text>
             </View>
             {table.payment_pending && (
-              <View style={styles.payPendingBadge}>
-                <Ionicons name="time-outline" size={12} color="#b45309" />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                <Ionicons name="time-outline" size={11} color="#b45309" />
                 <Text style={styles.payPendingText}>Pay Pending</Text>
               </View>
             )}
@@ -378,13 +378,9 @@ export default function TableAssignmentScreen({ route, navigation }) {
           {assignedToThisWaiter.length === 0 ? (
             <Text style={styles.noTablesText}>No tables assigned yet.</Text>
           ) : (
-            <View style={styles.badgeContainer}>
-              {assignedToThisWaiter.map(a => (
-                <View key={a.table_id} style={styles.tableBadge}>
-                  <Text style={styles.tableBadgeText}>{a.table_name || 'Table'}</Text>
-                </View>
-              ))}
-            </View>
+            <Text style={{ fontSize: 12, fontWeight: '600', color: '#334155', marginTop: 2 }}>
+              {assignedToThisWaiter.map(a => a.table_name || 'Table').join(' · ')}
+            </Text>
           )}
         </View>
       </View>

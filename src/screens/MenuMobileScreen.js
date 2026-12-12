@@ -1301,15 +1301,19 @@ export default function MenuMobileScreen({ route, navigation }) {
                     <Text style={styles.modalCategoryName}>
                       Category: {getCategoryName(selectedItem.category_id)}
                     </Text>
-                    <View style={[
-                      styles.statusPill,
-                      selectedItem.is_available !== false ? styles.statusPillAvailable : styles.statusPillOut
-                    ]}>
-                      <Text style={[
-                        styles.statusPillText,
-                        selectedItem.is_available !== false ? styles.statusPillTextAvailable : styles.statusPillTextOut
-                      ]}>
-                        {selectedItem.is_available !== false ? 'IN STOCK' : 'OUT OF STOCK (86)'}
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                      <View style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: 3,
+                        backgroundColor: selectedItem.is_available !== false ? '#059669' : '#dc2626'
+                      }} />
+                      <Text style={{
+                        fontSize: 11,
+                        fontWeight: '700',
+                        color: selectedItem.is_available !== false ? '#059669' : '#dc2626'
+                      }}>
+                        {selectedItem.is_available !== false ? 'In Stock' : 'Out of Stock (86)'}
                       </Text>
                     </View>
                   </View>
@@ -1355,25 +1359,19 @@ export default function MenuMobileScreen({ route, navigation }) {
                         {hasDietInfo && (
                           <View style={styles.detailSection}>
                             <Text style={styles.sectionLabel}>DIETARY & ALLERGENS</Text>
-                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 4 }}>
                               {selectedItem.is_veg !== false && sMeta.is_jain && (
-                                <View style={[styles.dietTag, { backgroundColor: '#f0fdfa', borderColor: '#99f6e4' }]}>
-                                  <Text style={[styles.dietTagText, { color: '#0f766e' }]}>JAIN AVAILABLE</Text>
-                                </View>
+                                <Text style={{ fontSize: 11, fontWeight: '700', color: '#0f766e' }}>Jain Available</Text>
                               )}
                               {sMeta.spice_level && sMeta.spice_level !== 'none' && (
-                                <View style={[styles.dietTag, { backgroundColor: '#fff7ed', borderColor: '#fed7aa' }]}>
-                                  <Text style={[styles.dietTagText, { color: '#c2410c' }]}>
-                                    SPICE: {String(sMeta.spice_level).toUpperCase()}
-                                  </Text>
-                                </View>
+                                <Text style={{ fontSize: 11, fontWeight: '700', color: '#c2410c' }}>
+                                  Spice: {String(sMeta.spice_level)}
+                                </Text>
                               )}
                               {Array.isArray(sMeta.allergens) && sMeta.allergens.length > 0 && (
-                                <View style={[styles.dietTag, { backgroundColor: '#fef3c7', borderColor: '#fcd34d' }]}>
-                                  <Text style={[styles.dietTagText, { color: '#92400e' }]}>
-                                    CONTAINS: {sMeta.allergens.join(', ')}
-                                  </Text>
-                                </View>
+                                <Text style={{ fontSize: 11, fontWeight: '700', color: '#92400e' }}>
+                                  Contains: {sMeta.allergens.join(', ')}
+                                </Text>
                               )}
                             </View>
                           </View>
@@ -1846,7 +1844,7 @@ export default function MenuMobileScreen({ route, navigation }) {
                     <View style={{ flex: 1 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                         <Text style={styles.aiWebCardTitle}>Capture Menu</Text>
-                        <Text style={styles.aiWebCardBadge}>Camera</Text>
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#059669' }}>Camera</Text>
                       </View>
                       <Text style={styles.aiWebCardDesc}>
                         Photograph physical menu, printed card, or board directly.
@@ -1866,7 +1864,7 @@ export default function MenuMobileScreen({ route, navigation }) {
                     <View style={{ flex: 1 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                         <Text style={styles.aiWebCardTitle}>Upload Image Files</Text>
-                        <Text style={[styles.aiWebCardBadge, { color: '#2563eb', backgroundColor: '#dbeafe' }]}>Single / Multi</Text>
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#2563eb' }}>Single / Multi</Text>
                       </View>
                       <Text style={styles.aiWebCardDesc}>
                         Select one or multiple menu page photos from gallery.
@@ -1886,7 +1884,7 @@ export default function MenuMobileScreen({ route, navigation }) {
                     <View style={{ flex: 1 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                         <Text style={styles.aiWebCardTitle}>Upload Document</Text>
-                        <Text style={[styles.aiWebCardBadge, { color: '#7c3aed', backgroundColor: '#ede9fe' }]}>PDF / TXT</Text>
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#7c3aed' }}>PDF / TXT</Text>
                       </View>
                       <Text style={styles.aiWebCardDesc}>
                         Upload digital menu PDF or plain text menu file.
