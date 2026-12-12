@@ -1175,9 +1175,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
               {currentStock} {item.unit || 'units'}
             </Text>
             {isLow && (
-              <View style={styles.lowBadge}>
-                <Text style={styles.lowBadgeText}>LOW STOCK</Text>
-              </View>
+              <Text style={{ fontSize: 11, fontWeight: '700', color: '#dc2626', marginTop: 2 }}>Low Stock</Text>
             )}
           </View>
         </View>
@@ -1290,15 +1288,13 @@ export default function InventoryMobileScreen({ route, navigation }) {
                 ₹{menuItem.price || 0}
               </Text>
               {hasRecipe ? (
-                <View style={styles.recipeBadgeGreen}>
-                  <Text style={styles.recipeBadgeGreenText}>
-                    {ingredients.length} Ing. • Cost: ₹{totalCost.toFixed(2)}
-                  </Text>
-                </View>
+                <Text style={{ fontSize: 12, fontWeight: '600', color: '#047857' }}>
+                  {ingredients.length} Ing. • Cost: ₹{totalCost.toFixed(2)}
+                </Text>
               ) : (
-                <View style={styles.recipeBadgeAmber}>
-                  <Text style={styles.recipeBadgeAmberText}>No Recipe Linked</Text>
-                </View>
+                <Text style={{ fontSize: 12, fontWeight: '600', color: '#b45309' }}>
+                  No Recipe Linked
+                </Text>
               )}
             </View>
           </View>
@@ -2303,7 +2299,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
                       <View style={{ flex: 1 }}>
                         <Text style={styles.aiDraftIngName}>{ing.name}</Text>
                         <Text style={styles.aiDraftIngMatch}>
-                          {ing.isMatched ? `✓ Matched: ${ing.matchedInventoryItemName}` : '• New Ingredient'}
+                          {ing.isMatched ? `Matched: ${ing.matchedInventoryItemName}` : 'New Ingredient'}
                         </Text>
                       </View>
                       <Text style={styles.aiDraftIngQty}>

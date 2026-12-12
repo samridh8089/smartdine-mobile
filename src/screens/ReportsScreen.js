@@ -350,7 +350,7 @@ export default function ReportsScreen({ route }) {
             { id: 'yesterday', label: 'Yesterday' },
             { id: 'weekly', label: 'This Week' },
             { id: 'monthly', label: 'This Month' },
-            { id: 'custom', label: 'Custom Range 📅' },
+            { id: 'custom', label: 'Custom Range' },
           ].map(tab => (
             <TouchableOpacity
               key={tab.id}
@@ -371,7 +371,7 @@ export default function ReportsScreen({ route }) {
       {isOffline && (
         <View style={styles.offlineBanner}>
           <Ionicons name="wifi-outline" size={16} color="#ffffff" style={{ marginRight: 8 }} />
-          <Text style={styles.offlineBannerText}>⚡ Offline mode — Changes will auto-sync on reconnect</Text>
+          <Text style={styles.offlineBannerText}>Offline mode — Changes will auto-sync on reconnect</Text>
         </View>
       )}
 
@@ -392,7 +392,7 @@ export default function ReportsScreen({ route }) {
               <View style={styles.grid}>
                 <View style={styles.metricTile}>
                   <Text style={styles.metricTileValue}>
-                    {reviewsSummary?.avgRating ? `${reviewsSummary.avgRating.toFixed(1)}★` : '—'}
+                    {reviewsSummary?.avgRating ? `${reviewsSummary.avgRating.toFixed(1)} / 5` : '—'}
                   </Text>
                   <Text style={styles.metricTileLabel}>Avg Food Rating</Text>
                 </View>
@@ -445,7 +445,7 @@ export default function ReportsScreen({ route }) {
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                         <Text style={styles.topName}>{rev.menu_item_name}</Text>
                         <Text style={{ fontSize: 12, fontWeight: '800', color: isNeg ? '#dc2626' : '#d97706' }}>
-                          {isNeg ? 'ALERT · ' : ''}{rev.rating}★
+                          {isNeg ? 'ALERT · ' : ''}{rev.rating}/5
                         </Text>
                       </View>
                       <Text style={styles.topSubtext}>By {rev.customer_name || 'Guest'}</Text>

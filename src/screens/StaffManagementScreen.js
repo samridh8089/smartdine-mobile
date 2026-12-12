@@ -360,7 +360,7 @@ export default function StaffManagementScreen({ route, navigation }) {
 
       if (res.error) throw new Error(res.error);
 
-      Alert.alert('Staff Account Activated! 🎉', 'Staff account has been verified and activated successfully.');
+      Alert.alert('Staff Account Activated', 'Staff account has been verified and activated successfully.');
       setOtpModalVisible(false);
       setOtpCode('');
       setVerifyingEmail('');

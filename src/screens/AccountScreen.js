@@ -494,19 +494,13 @@ export default function AccountScreen({ route }) {
             <Text style={styles.restaurantName}>{restaurantName}</Text>
           ) : null}
 
-          <View style={styles.badgeRow}>
-            <View style={styles.roleBadge}>
-              <Text style={styles.roleBadgeText}>{role}</Text>
-            </View>
-            <View style={[styles.roleBadge, { backgroundColor: '#ecfdf5' }]}>
-              <Text style={[styles.roleBadgeText, { color: '#047857' }]}>PLAN: {planName} ({planStatus.toUpperCase()})</Text>
-            </View>
-            {!!department && (
-              <View style={[styles.roleBadge, { backgroundColor: '#fdf4ff' }]}>
-                <Text style={[styles.roleBadgeText, { color: '#a21caf' }]}>DEPT: {department}</Text>
-              </View>
-            )}
-          </View>
+          <Text style={{ fontSize: 12, fontWeight: '600', color: '#475569', marginTop: 8, textAlign: 'center' }}>
+            {[
+              role ? role.charAt(0).toUpperCase() + role.slice(1) : null,
+              `${planName} (${planStatus})`,
+              department || null,
+            ].filter(Boolean).join(' · ')}
+          </Text>
         </View>
 
         {/* Subscription & Billing Section (Owner Only) */}
@@ -792,16 +786,16 @@ export default function AccountScreen({ route }) {
         <View style={styles.modalOverlay}>
           <View style={[styles.modalCard, { backgroundColor: '#0f172a' }]}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <Text style={{ color: '#38bdf8', fontSize: 18, fontWeight: '700' }}>🛠️ Debug Diagnostic Panel</Text>
+              <Text style={{ color: '#38bdf8', fontSize: 18, fontWeight: '700' }}>Debug Diagnostic Panel</Text>
               <TouchableOpacity onPress={() => setDebugVisible(false)}>
                 <Ionicons name="close" size={24} color="#94a3b8" />
               </TouchableOpacity>
             </View>
 
             <View style={{ gap: 8, marginBottom: 20 }}>
-              <Text style={{ color: '#e2e8f0', fontSize: 13 }}>📱 Device: Android (SDK {String(Platform.Version || '33+')})</Text>
+              <Text style={{ color: '#e2e8f0', fontSize: 13 }}>Device: Android (SDK {String(Platform.Version || '33+')})</Text>
               <Text style={{ color: '#e2e8f0', fontSize: 13 }}>
-                🔑 FCM Token: {
+                FCM Token: {
                   (() => {
                     const raw = profile?.push_token || getNotificationDiagnostics()?.token;
                     if (!raw) return 'Pending Registration';
@@ -810,25 +804,25 @@ export default function AccountScreen({ route }) {
                 }
               </Text>
               <Text style={{ color: '#e2e8f0', fontSize: 13 }}>
-                📡 Push Status: {profile?.push_token ? 'REGISTERED (Active)' : 'WAITING FOR TOKEN'}
+                Push Status: {profile?.push_token ? 'REGISTERED (Active)' : 'WAITING FOR TOKEN'}
               </Text>
               <Text style={{ color: '#e2e8f0', fontSize: 13 }}>
-                🛡️ Permission: {(getNotificationDiagnostics()?.permissionStatus || 'granted').toUpperCase()} (POST_NOTIFICATIONS)
+                Permission: {(getNotificationDiagnostics()?.permissionStatus || 'granted').toUpperCase()} (POST_NOTIFICATIONS)
               </Text>
               <Text style={{ color: '#e2e8f0', fontSize: 13 }}>
-                🔔 Channels: smartdine_kitchen, waiter, owner (MAX, Sound: order_tune)
+                Channels: smartdine_kitchen, waiter, owner (MAX, Sound: order_tune)
               </Text>
               <Text style={{ color: '#e2e8f0', fontSize: 13 }}>
-                ⚡ App State: {(AppState.currentState || 'active').toUpperCase()}
+                App State: {(AppState.currentState || 'active').toUpperCase()}
               </Text>
               <Text style={{ color: '#e2e8f0', fontSize: 13 }}>
-                ⏱️ Last Push Alert: {getNotificationDiagnostics()?.lastReceivedPush ? `${getNotificationDiagnostics().lastReceivedPush.title} (${getNotificationDiagnostics().lastReceivedPush.time})` : 'None in current session'}
+                Last Push Alert: {getNotificationDiagnostics()?.lastReceivedPush ? `${getNotificationDiagnostics().lastReceivedPush.title} (${getNotificationDiagnostics().lastReceivedPush.time})` : 'None in current session'}
               </Text>
               <Text style={{ color: '#e2e8f0', fontSize: 13 }}>
-                🏢 Restaurant ID: {restaurantId || 'N/A'}
+                Restaurant ID: {restaurantId || 'N/A'}
               </Text>
               <Text style={{ color: '#e2e8f0', fontSize: 13 }}>
-                👤 Role: {role} {department ? `(${department})` : ''}
+                Role: {role} {department ? `(${department})` : ''}
               </Text>
             </View>
 

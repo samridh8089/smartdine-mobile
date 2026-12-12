@@ -181,7 +181,7 @@ export default function KitchenScreen({ route }) {
       isInitialLoadDone.current = true;
       if (hasNew && bellOnRef.current) {
         setHasNewOrder(true);
-        startAlarm('new_order', '🔔 New Kitchen Order!', 'A new order needs kitchen attention');
+        startAlarm('new_order', 'New Kitchen Order', 'A new order needs kitchen attention');
         Vibration.vibrate([0, 1000, 500, 1000]);
       }
       if (newB.length === 0) {
@@ -391,7 +391,7 @@ export default function KitchenScreen({ route }) {
       setPreparingOrders(prev => prev.filter(b => b.id !== targetId));
     }
 
-    setLastActionLog(`⚡ [${newStatus.toUpperCase()}] Batch #${targetId.slice(0, 6)}`);
+    setLastActionLog(`[${newStatus.toUpperCase()}] Batch #${targetId.slice(0, 6)}`);
 
     // 3. Fire-and-forget background worker to sync authoritative backend & database
     (async () => {
@@ -466,7 +466,7 @@ export default function KitchenScreen({ route }) {
 
     stopAlarm('new_order');
     Vibration.cancel();
-    setLastActionLog(`⚡ [CANCELLED] Batch #${targetId.slice(0, 6)}`);
+    setLastActionLog(`[CANCELLED] Batch #${targetId.slice(0, 6)}`);
 
     // 1. Record optimistic cancellation
     optimisticBatches.current.set(targetId, {
@@ -637,7 +637,7 @@ export default function KitchenScreen({ route }) {
                 <Text style={[
                   styles.itemNotes,
                   String(it.notes).includes('FREE REWARD')
-                    ? { color: '#059669', fontStyle: 'normal', fontWeight: '800', backgroundColor: '#dcfce7', paddingHorizontal: 6, paddingVertical: 1, borderRadius: 6 }
+                    ? { color: '#15803d', fontStyle: 'normal', fontWeight: '700' }
                     : null
                 ]}>
                   ({it.notes})
@@ -647,7 +647,7 @@ export default function KitchenScreen({ route }) {
           ))}
         </View>
 
-        {/* 📝 Special Instructions Block */}
+        {/* Special Instructions Block */}
         {(() => {
           const parts = [];
           const addPart = (val) => {
@@ -675,11 +675,11 @@ export default function KitchenScreen({ route }) {
           if (!notesText) return null;
 
           return (
-            <View style={{ backgroundColor: '#fef3c7', borderColor: '#f59e0b', borderWidth: 1.5, padding: 10, borderRadius: 10, marginTop: 8, marginBottom: 8 }}>
-              <Text style={{ fontSize: 11, fontWeight: '900', color: '#92400e', textTransform: 'uppercase', marginBottom: 2 }}>
-                📝 Special Instructions
+            <View style={{ backgroundColor: '#fffbeb', paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, marginTop: 8, marginBottom: 8 }}>
+              <Text style={{ fontSize: 11, fontWeight: '700', color: '#b45309', marginBottom: 2 }}>
+                Cooking Note
               </Text>
-              <Text style={{ fontSize: 13, fontWeight: '800', color: '#78350f' }}>
+              <Text style={{ fontSize: 13, fontWeight: '700', color: '#78350f' }}>
                 {notesText}
               </Text>
             </View>
@@ -834,7 +834,7 @@ export default function KitchenScreen({ route }) {
         <View style={styles.offlineBanner}>
           <Ionicons name="wifi-outline" size={16} color="#ffffff" style={{ marginRight: 8 }} />
           <Text style={styles.offlineBannerText}>
-            ⚡ Offline mode — Changes will auto-sync on reconnect {pendingQueue.length > 0 ? `(${pendingQueue.length} pending)` : ''}
+            Offline mode — Changes will auto-sync on reconnect {pendingQueue.length > 0 ? `(${pendingQueue.length} pending)` : ''}
           </Text>
         </View>
       )}

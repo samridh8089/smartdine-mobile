@@ -425,7 +425,7 @@ export default function WaiterCallsScreen({ route }) {
         <View style={styles.offlineBanner}>
           <Ionicons name="wifi-outline" size={16} color="#ffffff" style={{ marginRight: 8 }} />
           <Text style={styles.offlineBannerText}>
-            ⚡ Offline mode — Changes will auto-sync on reconnect {pendingQueue.length > 0 ? `(${pendingQueue.length} pending)` : ''}
+            Offline mode — Changes will auto-sync on reconnect {pendingQueue.length > 0 ? `(${pendingQueue.length} pending)` : ''}
           </Text>
         </View>
       )}

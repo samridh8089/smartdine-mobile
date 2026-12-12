@@ -195,7 +195,7 @@ export default function WaiterPunchScreen({ route }) {
       console.log('[FORENSIC_INVENTORY_TRACE] MOBILE_WAITER_PUNCH_SUCCESS - OrderID:', order.id);
 
       Alert.alert(
-        'Order Placed! 🎉',
+        'Order Placed',
         `Order #${order.id.slice(0, 6)} for ${tableNameStr} (Total: ₹${order.total || cartTotal}) submitted successfully`
       );
       setCart([]);

@@ -18,7 +18,7 @@ export default function OTAUpdateBtn({ iconColor = '#0284c7', bgColor = '#e0f2fe
       if (update.isAvailable) {
         await Updates.fetchUpdateAsync();
         Alert.alert(
-          'Update Successful! 🎉',
+          'Update Complete',
           'The app has been updated to the latest version. Restarting now...',
           [
             {
@@ -31,7 +31,7 @@ export default function OTAUpdateBtn({ iconColor = '#0284c7', bgColor = '#e0f2fe
           { cancelable: false }
         );
       } else {
-        Alert.alert('App Up To Date ✓', 'You are already using the latest version of CleverOps!');
+        Alert.alert('App Up to Date', 'You are already using the latest version of CleverOps!');
       }
     } catch (error) {
       console.log('[OTAUpdate] Error:', error?.message);

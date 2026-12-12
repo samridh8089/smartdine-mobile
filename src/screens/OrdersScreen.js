@@ -917,18 +917,13 @@ export default function OrdersScreen({ route }) {
             <View><Text style={styles.tableName}>{tableName}</Text><Text style={{ fontSize: 11, fontWeight: '700', color: '#64748b' }}>#{getFormattedOrderId(item, profile?.restaurant_name || '')}</Text></View>
           </View>
 
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             {isPaid && (
-              <View style={styles.paidBadge}>
-                <Ionicons name="checkmark-circle" size={11} color="#16a34a" style={{ marginRight: 2 }} />
-                <Text style={styles.paidBadgeText}>PAID</Text>
-              </View>
+              <Text style={{ fontSize: 11, fontWeight: '700', color: '#15803d' }}>Paid</Text>
             )}
-            <View style={[styles.statusBadge, { backgroundColor: statusColor + '20' }]}>
-              <Text style={[styles.statusBadgeText, { color: statusColor }]}>
-                {getStatusLabel(item.status)}
-              </Text>
-            </View>
+            <Text style={{ fontSize: 11, fontWeight: '700', color: statusColor }}>
+              {getStatusLabel(item.status)}
+            </Text>
           </View>
         </View>
 
@@ -949,11 +944,9 @@ export default function OrdersScreen({ route }) {
             .trim();
           if (cleanInst && !cleanInst.startsWith('[CANCELLED]')) {
             return (
-              <View style={{ backgroundColor: '#fef3c7', borderColor: '#fde68a', borderWidth: 1, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, marginTop: 4, alignSelf: 'flex-start' }}>
-                <Text style={{ fontSize: 11, fontWeight: '700', color: '#b45309' }} numberOfLines={1}>
-                  📝 Note: {cleanInst}
-                </Text>
-              </View>
+              <Text style={{ fontSize: 11, fontWeight: '600', color: '#b45309', marginTop: 4 }} numberOfLines={1}>
+                Note: {cleanInst}
+              </Text>
             );
           }
           return null;
@@ -1026,7 +1019,7 @@ export default function OrdersScreen({ route }) {
         <View style={styles.offlineBanner}>
           <Ionicons name="wifi-outline" size={16} color="#ffffff" style={{ marginRight: 8 }} />
           <Text style={styles.offlineBannerText}>
-            ⚡ Offline mode — Changes will auto-sync on reconnect {pendingQueue.length > 0 ? `(${pendingQueue.length} pending)` : ''}
+            Offline mode — Changes will auto-sync on reconnect {pendingQueue.length > 0 ? `(${pendingQueue.length} pending)` : ''}
           </Text>
         </View>
       )}

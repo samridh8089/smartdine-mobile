@@ -263,7 +263,7 @@ export default function CashierScreen({ route }) {
           .neq('status', 'cancelled');
       }
 
-      Alert.alert('Payment Settled 🎉', `Order #${orderId.slice(0, 6)} settled successfully via ${mode.toUpperCase()}. Receipt ready.`);
+      Alert.alert('Payment Settled', `Order #${orderId.slice(0, 6)} settled successfully via ${mode.toUpperCase()}. Receipt ready.`);
       setSelectedOrderForBill(null);
       setIsSplitting(false);
       scheduleLoadOrders();

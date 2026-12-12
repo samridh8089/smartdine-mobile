@@ -377,11 +377,9 @@ export default function WaiterOrdersScreen({ route }) {
             ? freeRewardItems.map(f => `${f.quantity || 1}x ${f.menu_item_name}`).join(', ')
             : 'Free Dish Reward';
           return (
-            <View style={{ backgroundColor: '#dcfce7', borderColor: '#16a34a', borderWidth: 1, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, marginTop: 6, alignSelf: 'flex-start' }}>
-              <Text style={{ fontSize: 11, fontWeight: '800', color: '#166534' }}>
-                FREE DISH ({tableName}): {rewardSummary}
-              </Text>
-            </View>
+            <Text style={{ fontSize: 11, fontWeight: '700', color: '#15803d', marginTop: 6 }}>
+              FREE DISH ({tableName}): {rewardSummary}
+            </Text>
           );
         })()}
 
@@ -433,9 +431,9 @@ export default function WaiterOrdersScreen({ route }) {
         </View>
 
         {readyCount > 0 && (
-          <View style={[styles.alertPill, { marginRight: 8 }]}>
-            <Text style={styles.alertPillText}>{readyCount} READY</Text>
-          </View>
+          <Text style={{ fontSize: 12, fontWeight: '800', color: '#15803d', marginRight: 10 }}>
+            {readyCount} Ready
+          </Text>
         )}
 
         <TouchableOpacity
@@ -458,7 +456,7 @@ export default function WaiterOrdersScreen({ route }) {
           <Text style={styles.assignedSectionHeading}>
             MY ASSIGNED TABLES ({assignedTablesWithStatus.length > 0 ? assignedTablesWithStatus.length : 'All'})
           </Text>
-          <Text style={styles.liveSyncLabel}>● Live Status</Text>
+          <Text style={styles.liveSyncLabel}>Live</Text>
         </View>
         {assignedTablesWithStatus.length === 0 ? (
           <View style={styles.unrestrictedBar}>
@@ -486,13 +484,10 @@ export default function WaiterOrdersScreen({ route }) {
 
                   <View style={styles.tableCardDetails}>
                     <Text style={styles.tableDetailText}>
-                      {tbl.active_order_count > 0 ? `📦 ${tbl.active_order_count} active orders` : 'No active orders'}
+                      {tbl.active_order_count > 0 ? `${tbl.active_order_count} active orders` : 'No active orders'}
                     </Text>
                     {tbl.payment_pending && (
-                      <View style={styles.payPendingBadge}>
-                        <Ionicons name="time-outline" size={11} color="#b45309" />
-                        <Text style={styles.payPendingText}>Pay Pending</Text>
-                      </View>
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#b45309' }}>Pay Pending</Text>
                     )}
                   </View>
                 </View>
@@ -507,7 +502,7 @@ export default function WaiterOrdersScreen({ route }) {
         <View style={styles.offlineBanner}>
           <Ionicons name="wifi-outline" size={16} color="#ffffff" style={{ marginRight: 8 }} />
           <Text style={styles.offlineBannerText}>
-            ⚡ Offline mode — Changes will auto-sync on reconnect {pendingQueue.length > 0 ? `(${pendingQueue.length} pending)` : ''}
+            Offline mode — Changes will auto-sync on reconnect {pendingQueue.length > 0 ? `(${pendingQueue.length} pending)` : ''}
           </Text>
         </View>
       )}
@@ -657,7 +652,7 @@ export default function WaiterOrdersScreen({ route }) {
                           .from('orders')
                           .update({ table_id: tbl.id, table_name: tbl.name, updated_at: new Date().toISOString() })
                           .eq('id', selectedOrderForAction.id);
-                        Alert.alert('Transferred! 🎉', `Order transferred to ${tbl.name}`);
+                        Alert.alert('Transferred', `Order transferred to ${tbl.name}`);
                         setTransferModalVisible(false);
                         setSelectedOrderForAction(null);
                         await loadOrders();

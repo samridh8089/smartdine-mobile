@@ -190,7 +190,7 @@ export default function AttendanceMobileScreen({ route, navigation }) {
       if (punchSuccess && recordedAttendance) {
         setTodayAttendance(recordedAttendance);
         const actionLabel = punchType === 'out' ? 'Punch Out' : 'Punch In';
-        Alert.alert('Attendance Recorded! ✓', `${actionLabel} successfully registered for today.`);
+        Alert.alert('Attendance Recorded', `${actionLabel} successfully registered for today.`);
       } else {
         Alert.alert('Punch Failed', 'Could not save attendance. Please try again or notify your manager.');
       }
@@ -312,7 +312,7 @@ export default function AttendanceMobileScreen({ route, navigation }) {
                 <View style={styles.selfieThumbContainer}>
                   <Image source={{ uri: todayAttendance.selfie_url }} style={styles.selfieThumb} />
                   <View style={{ marginLeft: 12, justifyContent: 'center' }}>
-                    <Text style={{ fontSize: 12, fontWeight: '700', color: '#0f172a' }}>Selfie Verified ✓</Text>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: '#0f172a' }}>Selfie Verified</Text>
                     <Text style={{ fontSize: 11, color: '#64748b' }}>Punched via Camera</Text>
                   </View>
                 </View>

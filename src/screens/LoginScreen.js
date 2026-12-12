@@ -497,10 +497,10 @@ export default function LoginScreen({ navigation, route }) {
                 </View>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 6, borderTopWidth: 1, borderTopColor: '#f1f5f9' }}>
                   <TouchableOpacity onPress={() => Linking.openURL('tel:+918949266064')}>
-                    <Text style={{ fontSize: 11, fontWeight: '800', color: '#2563eb' }}>📞 89492 66064</Text>
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: '#2563eb' }}>89492 66064</Text>
                   </TouchableOpacity>
                   <TouchableOpacity onPress={() => Linking.openURL('tel:+917742054535')}>
-                    <Text style={{ fontSize: 11, fontWeight: '800', color: '#059669' }}>📞 77420 54535</Text>
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: '#059669' }}>77420 54535</Text>
                   </TouchableOpacity>
                 </View>
               </View>

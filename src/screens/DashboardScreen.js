@@ -587,25 +587,23 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
         >
           <View style={styles.tableOccHeader}>
             <Text style={styles.tableOccTitle}>Live Table Occupancy</Text>
-            <View style={styles.tableOccRateBadge}>
-              <Text style={styles.tableOccRateText}>{liveTableStats.occupancyRate}% Occupied</Text>
-            </View>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: '#4f46e5' }}>{liveTableStats.occupancyRate}% Occupied</Text>
           </View>
 
-          <View style={styles.tableOccGrid}>
-            <View style={styles.occPillTotal}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingTop: 6 }}>
+            <View style={{ alignItems: 'center', flex: 1 }}>
               <Text style={styles.occPillValTotal}>{liveTableStats.total}</Text>
-              <Text style={styles.occPillLblTotal}>Total Tables</Text>
+              <Text style={styles.occPillLblTotal}>Total</Text>
             </View>
-            <View style={styles.occPillGreen}>
+            <View style={{ alignItems: 'center', flex: 1 }}>
               <Text style={styles.occPillValGreen}>{liveTableStats.available}</Text>
               <Text style={styles.occPillLblGreen}>Available</Text>
             </View>
-            <View style={styles.occPillRed}>
+            <View style={{ alignItems: 'center', flex: 1 }}>
               <Text style={styles.occPillValRed}>{liveTableStats.occupied}</Text>
               <Text style={styles.occPillLblRed}>Occupied</Text>
             </View>
-            <View style={styles.occPillGray}>
+            <View style={{ alignItems: 'center', flex: 1 }}>
               <Text style={styles.occPillValGray}>{liveTableStats.inactive}</Text>
               <Text style={styles.occPillLblGray}>Inactive</Text>
             </View>
@@ -700,7 +698,7 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
               <Text style={{ fontSize: 12, fontWeight: '700', color: '#334155' }}>View →</Text>
             </View>
             <Text style={{ fontSize: 12, fontWeight: '600', color: '#475569' }} numberOfLines={2}>
-              {negativeDishReviews[0]?.menu_item_name || 'Dish'} ({negativeDishReviews[0]?.rating || 1}★)
+              {negativeDishReviews[0]?.menu_item_name || 'Dish'} ({negativeDishReviews[0]?.rating || 1}/5)
               {negativeDishReviews[0]?.comment ? `: "${negativeDishReviews[0].comment}"` : ''}
             </Text>
           </TouchableOpacity>
@@ -738,9 +736,7 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
                       <Text style={styles.alertItemName} numberOfLines={1}>{dish.name}</Text>
                       <Text style={styles.alertItemSubText}>{dish.categories?.name || 'Unavailable dish'}</Text>
                     </View>
-                    <View style={styles.alertItemBadgeAmber}>
-                      <Text style={styles.alertItemBadgeAmberText}>Why Unavailable?</Text>
-                    </View>
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#b45309' }}>View reason →</Text>
                   </TouchableOpacity>
                 ))}
               </View>

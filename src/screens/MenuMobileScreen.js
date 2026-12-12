@@ -1064,62 +1064,35 @@ export default function MenuMobileScreen({ route, navigation }) {
                 </Text>
               )}
 
-              {/* Price & Variant count */}
+              {/* Price & compact inline metadata */}
               <View style={styles.itemFooterRow}>
                 <Text style={[styles.itemPrice, !item.is_available && styles.textDisabled]}>
                   {formatCurrency(item.price)}
                 </Text>
 
-                {variants.length > 0 && (
-                  <View style={styles.variantTag}>
-                    <Ionicons name="layers-outline" size={12} color="#059669" />
-                    <Text style={styles.variantTagText}>{variants.length} Variants</Text>
-                  </View>
-                )}
-
-                {item.is_veg !== false && dMeta.is_jain && (
-                  <View style={[styles.dietTag, { backgroundColor: '#f0fdfa', borderColor: '#99f6e4' }]}>
-                    <Text style={[styles.dietTagText, { color: '#0f766e' }]}>JAIN</Text>
-                  </View>
-                )}
-
-                {dMeta.spice_level && dMeta.spice_level !== 'none' && (
-                  <View style={[
-                    styles.dietTag,
-                    dMeta.spice_level === 'hot'
-                      ? { backgroundColor: '#fef2f2', borderColor: '#fecaca' }
-                      : dMeta.spice_level === 'medium'
-                      ? { backgroundColor: '#fff7ed', borderColor: '#fed7aa' }
-                      : { backgroundColor: '#fffbeb', borderColor: '#fde68a' }
-                  ]}>
-                    <Text style={[
-                      styles.dietTagText,
-                      { color: dMeta.spice_level === 'hot' ? '#dc2626' : dMeta.spice_level === 'medium' ? '#ea580c' : '#d97706' }
-                    ]}>
-                      {dMeta.spice_level.toUpperCase()}
-                    </Text>
-                  </View>
-                )}
-
-                {addonsCount > 0 && (
-                  <View style={[styles.dietTag, { backgroundColor: '#eef2ff', borderColor: '#c7d2fe' }]}>
-                    <Text style={[styles.dietTagText, { color: '#4338ca' }]}>+{addonsCount} TOPPINGS</Text>
-                  </View>
-                )}
-
-                <View style={[
-                  styles.statusPill,
-                  !effectivelyUnavailable ? styles.statusPillAvailable : styles.statusPillOut
-                ]}>
-                  <Text style={[
-                    styles.statusPillText,
-                    !effectivelyUnavailable ? styles.statusPillTextAvailable : styles.statusPillTextOut
-                  ]}>
-                    {isRecipeOut
-                      ? 'AUTO-HIDDEN (STOCK 0)'
-                      : (item.is_available !== false ? 'IN STOCK' : 'HIDDEN (86)')}
+                {(variants.length > 0 || (item.is_veg !== false && dMeta.is_jain) || (dMeta.spice_level && dMeta.spice_level !== 'none') || addonsCount > 0) && (
+                  <Text style={{ fontSize: 11, fontWeight: '600', color: '#64748b' }} numberOfLines={1}>
+                    {[
+                      variants.length > 0 ? `${variants.length} Variants` : null,
+                      item.is_veg !== false && dMeta.is_jain ? 'Jain' : null,
+                      dMeta.spice_level && dMeta.spice_level !== 'none'
+                        ? dMeta.spice_level.charAt(0).toUpperCase() + dMeta.spice_level.slice(1)
+                        : null,
+                      addonsCount > 0 ? `+${addonsCount} Add-ons` : null,
+                    ].filter(Boolean).join(' · ')}
                   </Text>
-                </View>
+                )}
+
+                <Text style={{
+                  fontSize: 11,
+                  fontWeight: '700',
+                  color: !effectivelyUnavailable ? '#15803d' : '#dc2626',
+                  marginLeft: 'auto',
+                }}>
+                  {isRecipeOut
+                    ? 'Stock 0 (Hidden)'
+                    : (item.is_available !== false ? 'In Stock' : 'Hidden')}
+                </Text>
               </View>
             </View>
           </View>
@@ -1700,7 +1673,7 @@ export default function MenuMobileScreen({ route, navigation }) {
                         }
                       >
                         <Text style={[styles.catSelectChipText, active && { color: '#92400e', fontWeight: '700' }]}>
-                          {active ? `✓ ${alg}` : alg}
+                          {alg}
                         </Text>
                       </TouchableOpacity>
                     );
@@ -2130,7 +2103,7 @@ export default function MenuMobileScreen({ route, navigation }) {
               <View style={{ flex: 1 }}>
                 <Text style={styles.modalTitle}>Dish Ratings &amp; Negative Alerts</Text>
                 <Text style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
-                  Avg {reviewsSummary?.avgRating ? reviewsSummary.avgRating.toFixed(1) : '—'}★ · {reviewsSummary?.totalReviews || 0} reviews · {reviewsSummary?.negativeCount || 0} negative
+                  Avg {reviewsSummary?.avgRating ? reviewsSummary.avgRating.toFixed(1) : '—'} / 5 · {reviewsSummary?.totalReviews || 0} reviews · {reviewsSummary?.negativeCount || 0} negative
                 </Text>
               </View>
               <TouchableOpacity
@@ -2161,12 +2134,16 @@ export default function MenuMobileScreen({ route, navigation }) {
                         paddingVertical: 8,
                         borderRadius: 8,
                         alignItems: 'center',
+                        justifyContent: 'center',
+                        flexDirection: 'row',
+                        gap: 3,
                         backgroundColor: editReviewRating === star ? '#f59e0b' : '#f1f5f9',
                       }}
                     >
                       <Text style={{ fontSize: 12, fontWeight: '800', color: editReviewRating === star ? '#ffffff' : '#334155' }}>
-                        {star}★
+                        {star}
                       </Text>
+                      <Ionicons name="star" size={11} color={editReviewRating === star ? '#ffffff' : '#d97706'} />
                     </TouchableOpacity>
                   ))}
                 </View>
@@ -2238,7 +2215,7 @@ export default function MenuMobileScreen({ route, navigation }) {
                 <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10 }}>
                   {[
                     { id: 'all', label: `All (${reviewsSummary?.totalReviews || 0})` },
-                    { id: 'negative', label: `Low 1-2★ (${reviewsSummary?.negativeCount || 0})` },
+                    { id: 'negative', label: `Low 1–2 Stars (${reviewsSummary?.negativeCount || 0})` },
                     { id: 'positive', label: `Positive (${reviewsSummary?.positiveCount || 0})` },
                   ].map((pill) => {
                     const active = reviewFilter === pill.id;
@@ -2294,16 +2271,9 @@ export default function MenuMobileScreen({ route, navigation }) {
                             <Text style={{ fontSize: 14, fontWeight: '800', color: '#0f172a', flex: 1 }}>
                               {rev.menu_item_name}
                             </Text>
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                              {isNeg && (
-                                <View style={{ backgroundColor: '#f1f5f9', borderWidth: 1, borderColor: '#e2e8f0', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
-                                  <Text style={{ fontSize: 9, fontWeight: '700', color: '#475569' }}>Low</Text>
-                                </View>
-                              )}
-                              <View style={{ backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
-                                <Text style={{ fontSize: 11, fontWeight: '800', color: '#0f172a' }}>{rev.rating}★</Text>
-                              </View>
-                            </View>
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: isNeg ? '#dc2626' : '#0f172a' }}>
+                              {isNeg ? `Low · ${rev.rating}/5` : `${rev.rating}/5`}
+                            </Text>
                           </View>
 
                           <Text style={{ fontSize: 11, color: '#64748b', marginBottom: 4 }}>

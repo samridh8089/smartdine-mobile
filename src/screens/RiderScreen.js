@@ -769,9 +769,9 @@ export default function RiderScreen({ navigation, route }) {
             <Text style={styles.orderNumber}>
               {String(item.orderNumber).startsWith('#') ? item.orderNumber : `#${item.orderNumber}`}
             </Text>
-            <View style={styles.statusPill}>
-              <Text style={styles.statusPillText}>{stageMeta.badge}</Text>
-            </View>
+            <Text style={{ fontSize: 11, fontWeight: '700', color: '#0369a1' }}>
+              · {stageMeta.badge}
+            </Text>
             <Text style={styles.distanceText}>
               {item.distanceKm !== undefined ? `${item.distanceKm} km` : '--'}
             </Text>
@@ -969,7 +969,7 @@ export default function RiderScreen({ navigation, route }) {
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <Text style={styles.headerTitle}>{profile?.full_name || 'Rider'}</Text>
-          <View style={styles.dutyPill}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginLeft: 8 }}>
             <View style={styles.dutyDot} />
             <Text style={styles.dutyText}>On Duty</Text>
           </View>

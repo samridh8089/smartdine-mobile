@@ -412,15 +412,15 @@ export default function TableAssignmentScreen({ route, navigation }) {
         </View>
         <View style={[styles.occItem, styles.occItemGreen]}>
           <Text style={[styles.occValue, { color: '#16a34a' }]}>{tableStats.available}</Text>
-          <Text style={[styles.occLabel, { color: '#15803d' }]}>🟢 Available</Text>
+          <Text style={[styles.occLabel, { color: '#15803d' }]}>Available</Text>
         </View>
         <View style={[styles.occItem, styles.occItemRed]}>
           <Text style={[styles.occValue, { color: '#dc2626' }]}>{tableStats.occupied}</Text>
-          <Text style={[styles.occLabel, { color: '#b91c1c' }]}>🔴 Occupied</Text>
+          <Text style={[styles.occLabel, { color: '#b91c1c' }]}>Occupied</Text>
         </View>
         <View style={[styles.occItem, styles.occItemGray]}>
           <Text style={[styles.occValue, { color: '#64748b' }]}>{tableStats.inactive}</Text>
-          <Text style={[styles.occLabel, { color: '#475569' }]}>⚪ QR Off</Text>
+          <Text style={[styles.occLabel, { color: '#475569' }]}>QR Off</Text>
         </View>
         <View style={[styles.occItem, styles.occItemIndigo]}>
           <Text style={[styles.occValue, { color: '#4f46e5' }]}>{tableStats.occupancyRate}%</Text>
