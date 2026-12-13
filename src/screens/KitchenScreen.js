@@ -675,7 +675,7 @@ export default function KitchenScreen({ route }) {
           if (!notesText) return null;
 
           return (
-            <View style={{ backgroundColor: '#fffbeb', paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, marginTop: 8, marginBottom: 8 }}>
+            <View style={{ borderLeftWidth: 2, borderLeftColor: '#f59e0b', paddingLeft: 10, marginTop: 8, marginBottom: 8 }}>
               <Text style={{ fontSize: 11, fontWeight: '700', color: '#b45309', marginBottom: 2 }}>
                 Cooking Note
               </Text>

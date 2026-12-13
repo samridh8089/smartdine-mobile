@@ -694,18 +694,14 @@ export default function RecipeBulkPurchaseModal({
                     return (
                       <View key={list.id} style={styles.pendingListCard}>
                         <View style={styles.pendingTopRow}>
-                          <Text style={styles.pendingBadge}>PENDING TALLY</Text>
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: '#b45309' }}>Pending Tally</Text>
                           <Text style={styles.pendingEstText}>Est: Rs.{formatCurrency(list.estimatedTotal)}</Text>
                         </View>
                         <Text style={styles.pendingTitle}>{list.title}</Text>
                         {Array.isArray(list.selectedBatchLabels) && list.selectedBatchLabels.length > 0 && (
-                          <View style={styles.dishChipWrap}>
-                            {list.selectedBatchLabels.map((lbl, dIdx) => (
-                              <Text key={`${list.id}_d_${dIdx}`} style={styles.dishChipText}>
-                                {lbl}
-                              </Text>
-                            ))}
-                          </View>
+                          <Text style={{ fontSize: 11, fontWeight: '600', color: '#475569', marginTop: 3 }}>
+                            {list.selectedBatchLabels.join(' · ')}
+                          </Text>
                         )}
                         <Text style={styles.pendingMeta}>
                           {count} items | {list.supplierName} | By {list.createdBy}
@@ -974,13 +970,9 @@ export default function RecipeBulkPurchaseModal({
                       </View>
                     )}
                   </View>
-                  <View style={styles.dishChipWrap}>
-                    {activeDishLabels.map((lbl, idx) => (
-                      <Text key={`all_dish_${idx}`} style={styles.dishChipText}>
-                        {lbl}
-                      </Text>
-                    ))}
-                  </View>
+                  <Text style={styles.selectedDishSummary} numberOfLines={2}>
+                    Dishes: {activeDishLabels.join(' · ')}
+                  </Text>
                 </View>
               )}
 
@@ -1051,22 +1043,22 @@ export default function RecipeBulkPurchaseModal({
                       )}
 
                       {viewMode === 'create_review' ? (
-                        <View style={styles.metricsRow}>
-                          <View style={styles.metricChip}>
-                            <Text style={styles.metricLabel}>Required</Text>
-                            <Text style={styles.metricValue}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#f1f5f9' }}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ fontSize: 10, fontWeight: '600', color: '#64748b' }}>Required</Text>
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: '#0f172a', marginTop: 1 }}>
                               {formatStock(row.requiredInBuyUnit)} {row.buyUnit}
                             </Text>
                           </View>
-                          <View style={styles.metricChip}>
-                            <Text style={styles.metricLabel}>In Stock</Text>
-                            <Text style={styles.metricValue}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ fontSize: 10, fontWeight: '600', color: '#64748b' }}>In Stock</Text>
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: '#0f172a', marginTop: 1 }}>
                               {formatStock(row.currentStockInBuyUnit)} {row.buyUnit}
                             </Text>
                           </View>
-                          <View style={[styles.metricChip, row.shortfallInBuyUnit > 0 && styles.metricChipAmber]}>
-                            <Text style={styles.metricLabel}>Shortfall</Text>
-                            <Text style={styles.metricValue}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ fontSize: 10, fontWeight: '600', color: row.shortfallInBuyUnit > 0 ? '#b45309' : '#64748b' }}>Shortfall</Text>
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: row.shortfallInBuyUnit > 0 ? '#b45309' : '#0f172a', marginTop: 1 }}>
                               {formatStock(row.shortfallInBuyUnit)} {row.buyUnit}
                             </Text>
                           </View>
@@ -1481,6 +1473,7 @@ const styles = StyleSheet.create({
   },
   numInputWarn: { borderColor: '#f59e0b', backgroundColor: '#fffbeb' },
   amountInputHighlight: { borderColor: '#059669', backgroundColor: '#ecfdf5', color: '#065f46' },
+  selectedDishSummary: { fontSize: 11, fontWeight: '600', color: '#475569', marginTop: 4, lineHeight: 16 },
   dishChipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 4 },
   dishChipText: {
     fontSize: 10,

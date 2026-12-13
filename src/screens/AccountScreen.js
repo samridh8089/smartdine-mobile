@@ -696,20 +696,20 @@ export default function AccountScreen({ route }) {
             </View>
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
               <TouchableOpacity
-                style={{ flex: 1, backgroundColor: '#2563eb', paddingVertical: 8, borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}
+                style={{ flex: 1, backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#e2e8f0', paddingVertical: 8, borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}
                 activeOpacity={0.7}
                 onPress={() => Linking.openURL('tel:+918949266064')}
               >
-                <Ionicons name="call" size={14} color="#ffffff" style={{ marginRight: 6 }} />
-                <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 12 }}>Call 89492 66064</Text>
+                <Ionicons name="call-outline" size={14} color="#0f172a" style={{ marginRight: 6 }} />
+                <Text style={{ color: '#0f172a', fontWeight: '600', fontSize: 12 }}>Call 89492 66064</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={{ flex: 1, backgroundColor: '#10b981', paddingVertical: 8, borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}
+                style={{ flex: 1, backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#e2e8f0', paddingVertical: 8, borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}
                 activeOpacity={0.7}
                 onPress={() => Linking.openURL('https://wa.me/918949266064?text=Hi%20Deepak%2C%20I%20need%20help%20with%20my%20SmartDine%20POS.')}
               >
-                <Ionicons name="logo-whatsapp" size={14} color="#ffffff" style={{ marginRight: 6 }} />
-                <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 12 }}>WhatsApp</Text>
+                <Ionicons name="logo-whatsapp" size={14} color="#16a34a" style={{ marginRight: 6 }} />
+                <Text style={{ color: '#15803d', fontWeight: '600', fontSize: 12 }}>WhatsApp</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -717,8 +717,8 @@ export default function AccountScreen({ route }) {
           {/* Secondary Support Contact */}
           <View>
             <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
-              <View style={[styles.menuIconBg, { backgroundColor: '#f0fdf4' }]}>
-                <Ionicons name="call" size={20} color="#16a34a" />
+              <View style={[styles.menuIconBg, { backgroundColor: '#f8fafc' }]}>
+                <Ionicons name="call-outline" size={20} color="#0f172a" />
               </View>
               <View style={{ flex: 1, marginLeft: 12 }}>
                 <Text style={styles.menuItemText}>Technical Support Helpline</Text>
@@ -727,20 +727,20 @@ export default function AccountScreen({ route }) {
             </View>
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
               <TouchableOpacity
-                style={{ flex: 1, backgroundColor: '#0f766e', paddingVertical: 8, borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}
+                style={{ flex: 1, backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#e2e8f0', paddingVertical: 8, borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}
                 activeOpacity={0.7}
                 onPress={() => Linking.openURL('tel:+917742054535')}
               >
-                <Ionicons name="call" size={14} color="#ffffff" style={{ marginRight: 6 }} />
-                <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 12 }}>Call 77420 54535</Text>
+                <Ionicons name="call-outline" size={14} color="#0f172a" style={{ marginRight: 6 }} />
+                <Text style={{ color: '#0f172a', fontWeight: '600', fontSize: 12 }}>Call 77420 54535</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={{ flex: 1, backgroundColor: '#10b981', paddingVertical: 8, borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}
+                style={{ flex: 1, backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#e2e8f0', paddingVertical: 8, borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}
                 activeOpacity={0.7}
                 onPress={() => Linking.openURL('https://wa.me/917742054535?text=Hi%20CleverOps%20Support%2C%20I%20need%20technical%20help%20with%20my%20POS.')}
               >
-                <Ionicons name="logo-whatsapp" size={14} color="#ffffff" style={{ marginRight: 6 }} />
-                <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 12 }}>WhatsApp</Text>
+                <Ionicons name="logo-whatsapp" size={14} color="#16a34a" style={{ marginRight: 6 }} />
+                <Text style={{ color: '#15803d', fontWeight: '600', fontSize: 12 }}>WhatsApp</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -1087,20 +1087,20 @@ export default function AccountScreen({ route }) {
                 {rewardMode === 'game' && (
                   <View>
                     {rewardAnalytics && (
-                      <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10 }}>
-                        <View style={{ flex: 1, backgroundColor: COLORS.surfaceSecondary, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: '#e2e8f0' }}>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6, marginBottom: 10, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' }}>
+                        <View style={{ flex: 1 }}>
                           <Text style={{ fontSize: 9, color: COLORS.textSecondary, fontWeight: '700' }}>PLAYS</Text>
                           <Text style={{ fontSize: 13, color: COLORS.textPrimary, fontWeight: '800' }}>{rewardAnalytics.totalRuns}</Text>
                         </View>
-                        <View style={{ flex: 1, backgroundColor: COLORS.surfaceSecondary, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: '#e2e8f0' }}>
+                        <View style={{ flex: 1 }}>
                           <Text style={{ fontSize: 9, color: COLORS.textSecondary, fontWeight: '700' }}>CLEARS</Text>
                           <Text style={{ fontSize: 13, color: COLORS.textPrimary, fontWeight: '800' }}>{rewardAnalytics.masterClears}</Text>
                         </View>
-                        <View style={{ flex: 1, backgroundColor: '#ecfdf5', padding: 8, borderRadius: 8, borderWidth: 1, borderColor: '#a7f3d0' }}>
+                        <View style={{ flex: 1 }}>
                           <Text style={{ fontSize: 9, color: COLORS.primaryDark, fontWeight: '700' }}>REDEEM</Text>
                           <Text style={{ fontSize: 13, color: '#065f46', fontWeight: '800' }}>{rewardAnalytics.redeemedVouchers}</Text>
                         </View>
-                        <View style={{ flex: 1.3, backgroundColor: '#ecfdf5', padding: 8, borderRadius: 8, borderWidth: 1, borderColor: '#6ee7b7' }}>
+                        <View style={{ flex: 1.3 }}>
                           <Text style={{ fontSize: 9, color: COLORS.primaryDark, fontWeight: '700' }}>EXTRA SALES</Text>
                           <Text style={{ fontSize: 13, color: '#065f46', fontWeight: '800' }}>
                             ₹{Math.round(rewardAnalytics.extraRevenueTotal || 0)} ({rewardAnalytics.extraOrdersCount || 0})

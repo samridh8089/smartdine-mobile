@@ -527,20 +527,21 @@ export default function ReportsScreen({ route }) {
                     )}
 
                     {!!cust.phone && (
-                      <View style={{ flexDirection: 'row', gap: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#f1f5f9' }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#f1f5f9' }}>
                         <TouchableOpacity
-                          style={[styles.crmActionBtn, { backgroundColor: '#10b981' }]}
+                          style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 4 }}
                           onPress={() => Linking.openURL(`https://wa.me/91${cust.phone}?text=${encodeURIComponent(`Hello ${cust.name}, greetings from our restaurant!`)}`).catch(() => {})}
                         >
-                          <Ionicons name="logo-whatsapp" size={14} color="#ffffff" style={{ marginRight: 5 }} />
-                          <Text style={styles.crmActionBtnText}>WhatsApp</Text>
+                          <Ionicons name="logo-whatsapp" size={14} color="#16a34a" style={{ marginRight: 5 }} />
+                          <Text style={{ fontSize: 12, fontWeight: '600', color: '#15803d' }}>WhatsApp</Text>
                         </TouchableOpacity>
+                        <View style={{ width: 1, height: 14, backgroundColor: '#e2e8f0' }} />
                         <TouchableOpacity
-                          style={[styles.crmActionBtn, { backgroundColor: '#2563eb' }]}
+                          style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 4 }}
                           onPress={() => Linking.openURL(`tel:+91${cust.phone}`).catch(() => {})}
                         >
-                          <Ionicons name="call" size={14} color="#ffffff" style={{ marginRight: 5 }} />
-                          <Text style={styles.crmActionBtnText}>Call</Text>
+                          <Ionicons name="call-outline" size={14} color="#475569" style={{ marginRight: 5 }} />
+                          <Text style={{ fontSize: 12, fontWeight: '600', color: '#0f172a' }}>Call</Text>
                         </TouchableOpacity>
                       </View>
                     )}

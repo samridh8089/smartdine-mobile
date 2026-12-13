@@ -566,15 +566,15 @@ export default function StaffManagementScreen({ route, navigation }) {
 
         <View style={styles.cardActions}>
           {st.is_verified === false || st.verification_status === 'pending_verification' ? (
-            <View style={{ marginBottom: 10, padding: 8, backgroundColor: '#fffbeb', borderRadius: 8, borderWidth: 1, borderColor: '#fef3c7', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <View style={{ marginBottom: 10, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: '#f1f5f9', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#d97706' }} />
-                <Text style={{ fontSize: 11, fontWeight: '800', color: '#b45309', textTransform: 'uppercase' }}>
+                <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#d97706' }} />
+                <Text style={{ fontSize: 11, fontWeight: '700', color: '#b45309' }}>
                   Pending Verification
                 </Text>
               </View>
               <TouchableOpacity
-                style={{ backgroundColor: '#059669', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, flexDirection: 'row', alignItems: 'center', gap: 4 }}
+                style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, borderWidth: 1, borderColor: '#cbd5e1', backgroundColor: '#ffffff', flexDirection: 'row', alignItems: 'center', gap: 4 }}
                 onPress={() => {
                   setVerifyingEmail(st.email);
                   setVerifyingStaffId(st.id);
@@ -582,8 +582,8 @@ export default function StaffManagementScreen({ route, navigation }) {
                   setOtpModalVisible(true);
                 }}
               >
-                <Ionicons name="shield-checkmark-outline" size={12} color="#ffffff" />
-                <Text style={{ fontSize: 11, fontWeight: '800', color: '#ffffff' }}>Verify OTP →</Text>
+                <Ionicons name="shield-checkmark-outline" size={12} color="#0f172a" />
+                <Text style={{ fontSize: 11, fontWeight: '700', color: '#0f172a' }}>Verify OTP</Text>
               </TouchableOpacity>
             </View>
           ) : (
@@ -753,22 +753,25 @@ export default function StaffManagementScreen({ route, navigation }) {
             const teamOnly = staff.filter(s => s.role !== 'owner');
             const notPunched = Math.max(0, teamOnly.length - activityTotals.punchedIn - activityTotals.checkedOut);
             return (
-              <View style={{ backgroundColor: '#ffffff', borderRadius: 14, padding: 12, marginBottom: 12, borderWidth: 1, borderColor: '#e2e8f0' }}>
-                <Text style={{ fontSize: 10, fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8 }}>
+              <View style={{ backgroundColor: '#ffffff', borderRadius: 14, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: '#e2e8f0' }}>
+                <Text style={{ fontSize: 10, fontWeight: '700', color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 10 }}>
                   Today&apos;s Live Attendance Summary
                 </Text>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <View style={{ flex: 1, backgroundColor: '#f8fafc', borderRadius: 10, padding: 8, borderWidth: 1, borderColor: '#e2e8f0' }}>
-                    <Text style={{ fontSize: 16, fontWeight: '900', color: '#0f172a' }}>{activityTotals.punchedIn}</Text>
-                    <Text style={{ fontSize: 10, fontWeight: '700', color: '#059669' }}>On Duty Now</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <View style={{ flex: 1, paddingRight: 8 }}>
+                    <Text style={{ fontSize: 18, fontWeight: '800', color: '#0f172a' }}>{activityTotals.punchedIn}</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 }}>
+                      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#10b981' }} />
+                      <Text style={{ fontSize: 11, fontWeight: '600', color: '#059669' }}>On Duty Now</Text>
+                    </View>
                   </View>
-                  <View style={{ flex: 1, backgroundColor: '#f8fafc', borderRadius: 10, padding: 8, borderWidth: 1, borderColor: '#e2e8f0' }}>
-                    <Text style={{ fontSize: 16, fontWeight: '900', color: '#0f172a' }}>{activityTotals.checkedOut}</Text>
-                    <Text style={{ fontSize: 10, fontWeight: '700', color: '#475569' }}>Shift Done</Text>
+                  <View style={{ flex: 1, paddingHorizontal: 10, borderLeftWidth: 1, borderLeftColor: '#e2e8f0' }}>
+                    <Text style={{ fontSize: 18, fontWeight: '800', color: '#0f172a' }}>{activityTotals.checkedOut}</Text>
+                    <Text style={{ fontSize: 11, fontWeight: '600', color: '#475569', marginTop: 2 }}>Shift Done</Text>
                   </View>
-                  <View style={{ flex: 1, backgroundColor: '#f8fafc', borderRadius: 10, padding: 8, borderWidth: 1, borderColor: '#e2e8f0' }}>
-                    <Text style={{ fontSize: 16, fontWeight: '900', color: '#0f172a' }}>{notPunched}</Text>
-                    <Text style={{ fontSize: 10, fontWeight: '700', color: '#64748b' }}>Pending Punch</Text>
+                  <View style={{ flex: 1, paddingLeft: 10, borderLeftWidth: 1, borderLeftColor: '#e2e8f0' }}>
+                    <Text style={{ fontSize: 18, fontWeight: '800', color: '#0f172a' }}>{notPunched}</Text>
+                    <Text style={{ fontSize: 11, fontWeight: '600', color: '#64748b', marginTop: 2 }}>Pending Punch</Text>
                   </View>
                 </View>
               </View>
@@ -793,17 +796,9 @@ export default function StaffManagementScreen({ route, navigation }) {
                       </Text>
                     </View>
                   </View>
-                  <View
-                    style={{
-                      paddingHorizontal: 9,
-                      paddingVertical: 4,
-                      borderRadius: 999,
-                      backgroundColor: isOnDuty ? '#ecfdf5' : '#f1f5f9',
-                      borderWidth: 1,
-                      borderColor: isOnDuty ? '#a7f3d0' : '#cbd5e1',
-                    }}
-                  >
-                    <Text style={{ fontSize: 10, fontWeight: '800', color: isOnDuty ? '#047857' : '#475569' }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                    <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: isOnDuty ? '#10b981' : '#94a3b8' }} />
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: isOnDuty ? '#047857' : '#475569' }}>
                       {isOnDuty ? 'On Duty' : isDone ? 'Shift Done' : 'Not Punched'}
                     </Text>
                   </View>
@@ -833,16 +828,16 @@ export default function StaffManagementScreen({ route, navigation }) {
                 <Text style={{ fontSize: 10, fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8 }}>
                   Today&apos;s Team Activity
                 </Text>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <View style={{ flex: 1, backgroundColor: '#f8fafc', borderRadius: 10, padding: 8, borderWidth: 1, borderColor: '#f1f5f9' }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingTop: 2 }}>
+                  <View style={{ flex: 1 }}>
                     <Text style={{ fontSize: 16, fontWeight: '900', color: '#0f172a' }}>{activeCnt}/{totalNonOwner}</Text>
                     <Text style={{ fontSize: 10, fontWeight: '700', color: '#64748b' }}>Active Staff</Text>
                   </View>
-                  <View style={{ flex: 1, backgroundColor: '#ecfdf5', borderRadius: 10, padding: 8, borderWidth: 1, borderColor: '#d1fae5' }}>
+                  <View style={{ flex: 1 }}>
                     <Text style={{ fontSize: 16, fontWeight: '900', color: '#047857' }}>{activityTotals.punchedIn}</Text>
                     <Text style={{ fontSize: 10, fontWeight: '700', color: '#059669' }}>On Duty Now</Text>
                   </View>
-                  <View style={{ flex: 1, backgroundColor: '#eff6ff', borderRadius: 10, padding: 8, borderWidth: 1, borderColor: '#dbeafe' }}>
+                  <View style={{ flex: 1 }}>
                     <Text style={{ fontSize: 16, fontWeight: '900', color: '#1d4ed8' }}>{activityTotals.ordersToday}</Text>
                     <Text style={{ fontSize: 10, fontWeight: '700', color: '#2563eb' }}>Orders Today</Text>
                   </View>

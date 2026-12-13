@@ -1169,22 +1169,23 @@ export default function OrdersScreen({ route }) {
                 <View style={{ flex: 1, marginLeft: 12 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
                     <Text style={styles.callTableName}>{reqInfo.cleanTableName}</Text>
-                    <View
-                      style={{
-                        paddingHorizontal: 7,
-                        paddingVertical: 2,
-                        borderRadius: 999,
-                        backgroundColor: isAccepted ? '#fef3c7' : '#ede9fe',
-                      }}
-                    >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                      <View
+                        style={{
+                          width: 6,
+                          height: 6,
+                          borderRadius: 3,
+                          backgroundColor: isAccepted ? '#d97706' : '#7c3aed',
+                        }}
+                      />
                       <Text
                         style={{
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: '700',
                           color: isAccepted ? '#b45309' : '#6d28d9',
                         }}
                       >
-                        {isAccepted ? 'Accepted • On Way' : 'Pending'}
+                        {isAccepted ? 'Accepted · On Way' : 'Pending'}
                       </Text>
                     </View>
                   </View>
@@ -1329,9 +1330,9 @@ export default function OrdersScreen({ route }) {
                               <Text style={{ fontSize: 13, fontWeight: '700', color: '#0f172a', flex: 1 }}>
                                 {rev.menu_item_name}
                               </Text>
-                              <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#e2e8f0', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 }}>
-                                <Ionicons name="star" size={11} color="#f59e0b" style={{ marginRight: 3 }} />
-                                <Text style={{ fontSize: 11, fontWeight: '800', color: '#0f172a' }}>{rev.rating}/5</Text>
+                              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                <Ionicons name="star" size={12} color="#f59e0b" style={{ marginRight: 3 }} />
+                                <Text style={{ fontSize: 12, fontWeight: '700', color: '#0f172a' }}>{rev.rating}/5</Text>
                               </View>
                             </View>
                             {!!rev.comment ? (
