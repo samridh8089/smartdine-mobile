@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
   TextInput, ActivityIndicator, RefreshControl, Platform,
@@ -73,6 +73,7 @@ export default function MenuMobileScreen({ route, navigation }) {
     flaggedDishes: [],
   });
   const [reviewsModalVisible, setReviewsModalVisible] = useState(false);
+  const [selectedReviewItem, setSelectedReviewItem] = useState(null);
   const [reviewFilter, setReviewFilter] = useState('all'); // 'all' | 'negative' | 'positive'
   const [editingReview, setEditingReview] = useState(null);
   const [editReviewRating, setEditReviewRating] = useState(5);
@@ -80,6 +81,37 @@ export default function MenuMobileScreen({ route, navigation }) {
   const [editReviewOwnerReply, setEditReviewOwnerReply] = useState('');
   const [editReviewHidden, setEditReviewHidden] = useState(false);
   const [savingReviewEdit, setSavingReviewEdit] = useState(false);
+
+  const dishReviewMap = useMemo(() => {
+    const grouped = {};
+    for (const rev of dishReviews) {
+      if (!rev?.menu_item_id) continue;
+      if (!grouped[rev.menu_item_id]) grouped[rev.menu_item_id] = [];
+      grouped[rev.menu_item_id].push(rev);
+    }
+    const result = {};
+    for (const [itemId, list] of Object.entries(grouped)) {
+      const visible = list.filter((r) => !r.is_hidden);
+      const activeSet = visible.length > 0 ? visible : list;
+      const sum = activeSet.reduce((acc, r) => acc + Number(r.rating || 0), 0);
+      const avgRating = activeSet.length > 0 ? parseFloat((sum / activeSet.length).toFixed(1)) : 0;
+      const featuredReview =
+        visible.find((r) => Boolean(r.comment && r.comment.trim())) ||
+        list.find((r) => Boolean(r.comment && r.comment.trim())) ||
+        activeSet[0] ||
+        null;
+      result[itemId] = {
+        avgRating,
+        ratingCount: activeSet.length,
+        totalCount: list.length,
+        visibleCount: visible.length,
+        hiddenCount: list.length - visible.length,
+        featuredReview,
+        reviews: list,
+      };
+    }
+    return result;
+  }, [dishReviews]);
 
   // Fetch missing restaurant_id if not in profile params
   useEffect(() => {
@@ -1006,6 +1038,22 @@ export default function MenuMobileScreen({ route, navigation }) {
       rStock && (rStock.isAvailable === false || rStock.inStock === false || Number(rStock.maxServings ?? rStock.maxPortions ?? 9999) <= 0)
     );
     const effectivelyUnavailable = item.is_available === false || isRecipeOut;
+    const revStat = dishReviewMap[item.id];
+    const featuredReview = revStat?.featuredReview;
+    const ratingPillBg = !revStat || revStat.visibleCount === 0
+      ? '#475569'
+      : revStat.avgRating >= 4
+      ? '#15803d'
+      : revStat.avgRating >= 3
+      ? '#b45309'
+      : '#be123c';
+    const quoteBorderColor = !featuredReview
+      ? '#10b981'
+      : featuredReview.rating <= 2
+      ? '#f43f5e'
+      : featuredReview.rating === 3
+      ? '#f59e0b'
+      : '#10b981';
 
     return (
       <TouchableOpacity
@@ -1033,9 +1081,38 @@ export default function MenuMobileScreen({ route, navigation }) {
                 </View>
 
                 <View style={{ flex: 1, marginLeft: 8 }}>
-                  <Text style={[styles.itemName, !item.is_available && styles.textDisabled]}>
-                    {item.name}
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <Text style={[styles.itemName, !item.is_available && styles.textDisabled, { flexShrink: 1 }]} numberOfLines={1}>
+                      {item.name}
+                    </Text>
+                    {revStat && revStat.totalCount > 0 && (
+                      <TouchableOpacity
+                        activeOpacity={0.75}
+                        onPress={() => {
+                          setSelectedReviewItem(item);
+                          setReviewFilter('all');
+                          setReviewsModalVisible(true);
+                        }}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 3,
+                          backgroundColor: ratingPillBg,
+                          paddingHorizontal: 5,
+                          paddingVertical: 1.5,
+                          borderRadius: 4,
+                        }}
+                      >
+                        <Text style={{ fontSize: 10, fontWeight: '800', color: '#ffffff' }}>
+                          {revStat.avgRating.toFixed(1)}
+                        </Text>
+                        <Ionicons name="star" size={9} color="#ffffff" />
+                        <Text style={{ fontSize: 9.5, fontWeight: '700', color: '#e2e8f0' }}>
+                          ({revStat.totalCount})
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
                   <Text style={styles.itemCategoryBadge}>
                     {getCategoryName(item.category_id)}
                   </Text>
@@ -1062,6 +1139,48 @@ export default function MenuMobileScreen({ route, navigation }) {
                 <Text style={styles.itemDesc} numberOfLines={2}>
                   {item.description}
                 </Text>
+              )}
+
+              {/* Latest Customer Written Review Preview */}
+              {featuredReview && (
+                <TouchableOpacity
+                  activeOpacity={0.75}
+                  onPress={() => {
+                    setSelectedReviewItem(item);
+                    setReviewFilter('all');
+                    setReviewsModalVisible(true);
+                  }}
+                  style={{
+                    borderLeftWidth: 2,
+                    borderLeftColor: quoteBorderColor,
+                    paddingLeft: 8,
+                    marginTop: 7,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                      {[1, 2, 3, 4, 5].map((s) => (
+                        <Ionicons
+                          key={s}
+                          name="star"
+                          size={10}
+                          color={s <= Number(featuredReview.rating || 0) ? '#f59e0b' : '#cbd5e1'}
+                        />
+                      ))}
+                      <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#0f172a', marginLeft: 4 }} numberOfLines={1}>
+                        {featuredReview.customer_name || 'Guest'}
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: 10, fontWeight: '600', color: '#64748b' }}>
+                      {revStat.totalCount > 1 ? `All ${revStat.totalCount} ›` : 'View ›'}
+                    </Text>
+                  </View>
+                  <Text style={{ fontSize: 11, color: '#475569', marginTop: 2, lineHeight: 15 }} numberOfLines={2}>
+                    {featuredReview.comment
+                      ? `“${featuredReview.comment}”`
+                      : `Rated ${featuredReview.rating}/5 without written review`}
+                  </Text>
+                </TouchableOpacity>
               )}
 
               {/* Price & compact inline metadata */}
@@ -1101,6 +1220,19 @@ export default function MenuMobileScreen({ route, navigation }) {
     );
   };
 
+  const reviewModalBaseList = selectedReviewItem
+    ? dishReviews.filter((r) => r.menu_item_id === selectedReviewItem.id)
+    : dishReviews;
+  const focusReviewAvg =
+    reviewModalBaseList.length > 0
+      ? (
+          reviewModalBaseList.reduce((acc, r) => acc + Number(r.rating || 0), 0) /
+          reviewModalBaseList.length
+        ).toFixed(1)
+      : '—';
+  const focusReviewNeg = reviewModalBaseList.filter((r) => Number(r.rating || 0) <= 2).length;
+  const focusReviewPos = reviewModalBaseList.filter((r) => Number(r.rating || 0) >= 4).length;
+
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       {/* Header */}
@@ -1124,7 +1256,10 @@ export default function MenuMobileScreen({ route, navigation }) {
               borderWidth: 1,
               borderColor: '#e2e8f0',
             }}
-            onPress={() => setReviewsModalVisible(true)}
+            onPress={() => {
+              setSelectedReviewItem(null);
+              setReviewsModalVisible(true);
+            }}
             activeOpacity={0.7}
           >
             <Ionicons
@@ -1392,6 +1527,81 @@ export default function MenuMobileScreen({ route, navigation }) {
                           </View>
                         )}
                       </>
+                    );
+                  })()}
+
+                  {/* Customer Ratings & Written Reviews Section */}
+                  {(() => {
+                    const dRevStat = dishReviewMap?.[selectedItem.id];
+                    if (!dRevStat || dRevStat.totalCount === 0) return null;
+                    const badgeBg = dRevStat.visibleCount === 0
+                      ? '#475569'
+                      : dRevStat.avgRating >= 4
+                      ? '#15803d'
+                      : dRevStat.avgRating >= 3
+                      ? '#b45309'
+                      : '#be123c';
+                    return (
+                      <View style={styles.detailSection}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <Text style={[styles.sectionLabel, { marginBottom: 0 }]}>GUEST RATINGS</Text>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: badgeBg, paddingHorizontal: 5, paddingVertical: 1.5, borderRadius: 4 }}>
+                              <Text style={{ fontSize: 10, fontWeight: '800', color: '#ffffff' }}>{dRevStat.avgRating.toFixed(1)}</Text>
+                              <Ionicons name="star" size={9} color="#ffffff" />
+                            </View>
+                            <Text style={{ fontSize: 11, fontWeight: '600', color: '#64748b' }}>
+                              ({dRevStat.totalCount})
+                            </Text>
+                          </View>
+                          <TouchableOpacity
+                            onPress={() => {
+                              const target = selectedItem;
+                              setSelectedItem(null);
+                              setSelectedReviewItem(target);
+                              setReviewFilter('all');
+                              setReviewsModalVisible(true);
+                            }}
+                          >
+                            <Text style={{ fontSize: 11, fontWeight: '700', color: '#0f172a', textDecorationLine: 'underline' }}>
+                              Manage / Reply ›
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                        {dRevStat.reviews.slice(0, 2).map((rev, idx) => (
+                          <View
+                            key={rev.id || idx}
+                            style={{
+                              borderLeftWidth: 2,
+                              borderLeftColor: rev.rating <= 2 ? '#f43f5e' : rev.rating === 3 ? '#f59e0b' : '#10b981',
+                              paddingLeft: 8,
+                              marginTop: 6,
+                            }}
+                          >
+                            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                                {[1, 2, 3, 4, 5].map((s) => (
+                                  <Ionicons
+                                    key={s}
+                                    name="star"
+                                    size={10}
+                                    color={s <= Number(rev.rating || 0) ? '#f59e0b' : '#cbd5e1'}
+                                  />
+                                ))}
+                                <Text style={{ fontSize: 11, fontWeight: '700', color: '#0f172a', marginLeft: 3 }}>
+                                  {rev.customer_name || 'Guest'}
+                                </Text>
+                              </View>
+                              {!!rev.owner_reply && (
+                                <Text style={{ fontSize: 10, fontWeight: '700', color: '#059669' }}>Replied</Text>
+                              )}
+                            </View>
+                            <Text style={{ fontSize: 11.5, color: '#475569', marginTop: 2 }}>
+                              {rev.comment ? `“${rev.comment}”` : `Rated ${rev.rating}/5 without written review`}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
                     );
                   })()}
 
@@ -2092,6 +2302,7 @@ export default function MenuMobileScreen({ route, navigation }) {
         animationType="slide"
         onRequestClose={() => {
           setEditingReview(null);
+          setSelectedReviewItem(null);
           setReviewsModalVisible(false);
         }}
       >
@@ -2099,14 +2310,25 @@ export default function MenuMobileScreen({ route, navigation }) {
           <View style={[styles.modalCard, { maxHeight: '90%' }]}>
             <View style={styles.modalHeader}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.modalTitle}>Dish Ratings &amp; Negative Alerts</Text>
+                <Text style={styles.modalTitle} numberOfLines={1}>
+                  {selectedReviewItem ? `${selectedReviewItem.name} Reviews` : 'Dish Ratings & Negative Alerts'}
+                </Text>
                 <Text style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
-                  Avg {reviewsSummary?.avgRating ? reviewsSummary.avgRating.toFixed(1) : '—'} / 5 · {reviewsSummary?.totalReviews || 0} reviews · {reviewsSummary?.negativeCount || 0} negative
+                  Avg {selectedReviewItem ? focusReviewAvg : (reviewsSummary?.avgRating ? reviewsSummary.avgRating.toFixed(1) : '—')} / 5 · {selectedReviewItem ? reviewModalBaseList.length : (reviewsSummary?.totalReviews || 0)} reviews · {selectedReviewItem ? focusReviewNeg : (reviewsSummary?.negativeCount || 0)} negative
                 </Text>
               </View>
+              {selectedReviewItem && (
+                <TouchableOpacity
+                  onPress={() => setSelectedReviewItem(null)}
+                  style={{ marginRight: 8, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: '#f1f5f9' }}
+                >
+                  <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#0f172a' }}>All Dishes</Text>
+                </TouchableOpacity>
+              )}
               <TouchableOpacity
                 onPress={() => {
                   setEditingReview(null);
+                  setSelectedReviewItem(null);
                   setReviewsModalVisible(false);
                 }}
                 style={styles.modalCloseBtn}
@@ -2195,7 +2417,7 @@ export default function MenuMobileScreen({ route, navigation }) {
               </ScrollView>
             ) : (
               <>
-                {(reviewsSummary?.negativeCount || 0) > 0 && (
+                {!selectedReviewItem && (reviewsSummary?.negativeCount || 0) > 0 && (
                   <View style={{ backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 12, padding: 10, marginBottom: 10 }}>
                     <Text style={{ fontSize: 12, fontWeight: '800', color: '#0f172a' }}>
                       Low-Rated Dishes Summary ({reviewsSummary.negativeCount} reviews)
@@ -2212,9 +2434,9 @@ export default function MenuMobileScreen({ route, navigation }) {
 
                 <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10 }}>
                   {[
-                    { id: 'all', label: `All (${reviewsSummary?.totalReviews || 0})` },
-                    { id: 'negative', label: `Low 1–2 Stars (${reviewsSummary?.negativeCount || 0})` },
-                    { id: 'positive', label: `Positive (${reviewsSummary?.positiveCount || 0})` },
+                    { id: 'all', label: `All (${selectedReviewItem ? reviewModalBaseList.length : (reviewsSummary?.totalReviews || 0)})` },
+                    { id: 'negative', label: `Low 1–2 Stars (${selectedReviewItem ? focusReviewNeg : (reviewsSummary?.negativeCount || 0)})` },
+                    { id: 'positive', label: `Positive (${selectedReviewItem ? focusReviewPos : (reviewsSummary?.positiveCount || 0)})` },
                   ].map((pill) => {
                     const active = reviewFilter === pill.id;
                     return (
@@ -2236,7 +2458,7 @@ export default function MenuMobileScreen({ route, navigation }) {
 
                 <ScrollView style={{ maxHeight: 400 }} showsVerticalScrollIndicator={false}>
                   {(() => {
-                    const list = dishReviews.filter((r) => {
+                    const list = reviewModalBaseList.filter((r) => {
                       if (reviewFilter === 'negative') return r.rating <= 2;
                       if (reviewFilter === 'positive') return r.rating >= 4;
                       return true;
