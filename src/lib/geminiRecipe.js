@@ -1,4 +1,5 @@
 import { canonicalizeIngredientKey, localizeFallbackRecipeToHinglish } from './aiRecipeHinglish.js';
+import { computePortionScaleRatio, scaleRecipeIngredients } from './portionScaling.js';
 
 function deduplicateRecipeIngredients(ingredients = []) {
   const map = new Map();
@@ -37,7 +38,8 @@ export async function generateDishRecipeAI(dishName, options = {}) {
         dishName: normDish,
         imageBase64: options.imageBase64,
         restaurantId: options.restaurantId,
-        language: targetLang
+        language: targetLang,
+        targetServingSize: options.targetServingSize || undefined
       })
     });
 
@@ -53,9 +55,13 @@ export async function generateDishRecipeAI(dishName, options = {}) {
 
   // 2. Fallback to master local culinary classification engine
   const fallback = getDetailedCulinaryRecipe(normDish, targetLang);
+  const deduped = deduplicateRecipeIngredients(fallback.ingredients);
+  const requestedSize = typeof options.targetServingSize === 'string' ? options.targetServingSize.trim() : '';
+  const scaleRatio = requestedSize ? computePortionScaleRatio(fallback.servingSize || '1 Portion', requestedSize) : null;
   return {
     ...fallback,
-    ingredients: deduplicateRecipeIngredients(fallback.ingredients),
+    servingSize: requestedSize || fallback.servingSize || '1 Portion',
+    ingredients: scaleRatio && scaleRatio > 0 && scaleRatio !== 1 ? scaleRecipeIngredients(deduped, scaleRatio) : deduped,
     language: targetLang
   };
 }

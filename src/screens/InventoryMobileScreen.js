@@ -12,6 +12,14 @@ import { COLORS, FONTS, formatCurrency } from '../lib/theme';
 import { generateDishRecipeAI } from '../lib/geminiRecipe';
 import { findAliasMatchingInventoryItem } from '../lib/aiRecipeHinglish';
 import { provisionAiDraftIngredientsToInventory } from '../lib/recipeStockPlanner';
+import {
+  PORTION_UNITS,
+  PORTION_QUICK_PRESETS,
+  parsePortionSpec,
+  formatPortionLabel,
+  computePortionScaleRatio,
+  scaleRecipeIngredients
+} from '../lib/portionScaling';
 import RecipeBulkPurchaseModal from '../components/RecipeBulkPurchaseModal';
 
 const INVENTORY_CATEGORIES = [
@@ -135,7 +143,15 @@ export default function InventoryMobileScreen({ route, navigation }) {
   // 4. Recipe Modal
   const [showRecipeModal, setShowRecipeModal] = useState(false);
   const [selectedMenuItemForRecipe, setSelectedMenuItemForRecipe] = useState(null);
+  const [selectedRecipeVariantId, setSelectedRecipeVariantId] = useState(null);
   const [recipeServingSize, setRecipeServingSize] = useState('1 Portion');
+  const [recipePortionNumber, setRecipePortionNumber] = useState('1');
+  const [recipePortionUnit, setRecipePortionUnit] = useState('Portion');
+  const [showAddVariantInline, setShowAddVariantInline] = useState(false);
+  const [newVariantName, setNewVariantName] = useState('');
+  const [newVariantPrice, setNewVariantPrice] = useState('');
+  const [isAddingVariant, setIsAddingVariant] = useState(false);
+  const [syncLinkedVariantsOnSave, setSyncLinkedVariantsOnSave] = useState(false);
   const [recipePreparationSteps, setRecipePreparationSteps] = useState('');
   const [recipeIngredientsList, setRecipeIngredientsList] = useState([]);
   const [savingRecipe, setSavingRecipe] = useState(false);
@@ -152,6 +168,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
   // 7. Smart Recipe AI Modal
   const [showAiRecipeModal, setShowAiRecipeModal] = useState(false);
   const [aiRecipeDishName, setAiRecipeDishName] = useState('');
+  const [aiTargetServingSize, setAiTargetServingSize] = useState('');
   const [aiRecipeImageBase64, setAiRecipeImageBase64] = useState(null);
   const [aiRecipeImageUri, setAiRecipeImageUri] = useState(null);
   const [aiGenerating, setAiGenerating] = useState(false);
@@ -185,6 +202,52 @@ export default function InventoryMobileScreen({ route, navigation }) {
   const outOfStockCount = useMemo(() => {
     return inventoryItems.filter(item => Number(item.current_stock || 0) <= 0).length;
   }, [inventoryItems]);
+
+  const portionScaleSources = useMemo(() => {
+    if (!selectedMenuItemForRecipe) return [];
+    const variants = selectedMenuItemForRecipe.variants || [];
+    return recipes
+      .filter((r) => {
+        if (r.menu_item_id !== selectedMenuItemForRecipe.id) return false;
+        const isCurrentSlot = selectedRecipeVariantId
+          ? r.variant_id === selectedRecipeVariantId
+          : !r.variant_id || r.variant_id === null;
+        if (isCurrentSlot) return false;
+        return Array.isArray(r.inventory_recipe_ingredients) && r.inventory_recipe_ingredients.length > 0;
+      })
+      .map((r) => {
+        const variantObj = r.variant_id ? variants.find((v) => v.id === r.variant_id) : null;
+        const label = (r.serving_size || variantObj?.name || '1 Portion').trim();
+        const displayName = variantObj ? `${variantObj.name}${variantObj.name !== label ? ` (${label})` : ''}` : `Base (${label})`;
+        return {
+          recipe: r,
+          variantObj,
+          label,
+          displayName,
+          scaleFromRatio: computePortionScaleRatio(label, recipeServingSize),
+          scaleToSiblingRatio: computePortionScaleRatio(recipeServingSize, label),
+        };
+      });
+  }, [recipes, selectedMenuItemForRecipe, selectedRecipeVariantId, recipeServingSize]);
+
+  const applyPortionSpecState = useCallback((rawLabel) => {
+    const clean = rawLabel || '1 Portion';
+    setRecipeServingSize(clean);
+    const parsed = parsePortionSpec(clean);
+    if (parsed) {
+      setRecipePortionNumber(String(parsed.amount));
+      setRecipePortionUnit(parsed.unit);
+    }
+  }, []);
+
+  const applyPortionAmountAndUnit = useCallback((amountStr, unit) => {
+    setRecipePortionNumber(amountStr);
+    setRecipePortionUnit(unit);
+    const num = Number.parseFloat(amountStr);
+    if (Number.isFinite(num) && num > 0) {
+      setRecipeServingSize(formatPortionLabel(num, unit));
+    }
+  }, []);
 
   // Fetch missing restaurant_id
   useEffect(() => {
@@ -248,7 +311,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
       // 4. Menu Items (with variants so variant-level recipes show complete names)
       const { data: mData, error: mErr } = await supabase
         .from('menu_items')
-        .select('id, name, price, category_id, image_url')
+        .select('id, name, price, category_id, image_url, has_variants')
         .eq('restaurant_id', restaurantId)
         .order('name');
       if (mErr) console.log('menu error:', mErr);
@@ -668,17 +731,24 @@ export default function InventoryMobileScreen({ route, navigation }) {
     }
   };
 
-  // 5. RECIPE CONFIGURE & EDIT HANDLER
-  const handleOpenRecipeModal = (menuItem = null) => {
+  // 5. RECIPE CONFIGURE & EDIT HANDLER (Variant / Portion Aware)
+  const handleOpenRecipeModal = (menuItem = null, variantId = null) => {
     const mItem = menuItem || menuItems[0] || null;
     setSelectedMenuItemForRecipe(mItem);
-    setRecipeServingSize('1 Portion');
+    setSelectedRecipeVariantId(variantId);
+    setShowAddVariantInline(false);
+    setNewVariantName('');
+    setNewVariantPrice('');
+    setSyncLinkedVariantsOnSave(false);
     setRecipePreparationSteps('Standard culinary recipe method');
 
-    // Find existing recipe in production inventory_recipes
-    const existingRec = recipes.find(r => r.menu_item_id === mItem?.id);
+    const variantObj = variantId && mItem?.variants ? mItem.variants.find(v => v.id === variantId) : null;
+    const existingRec = recipes.find(r =>
+      r.menu_item_id === mItem?.id &&
+      (variantId ? r.variant_id === variantId : (!r.variant_id || r.variant_id === null))
+    );
     if (existingRec) {
-      setRecipeServingSize(existingRec.serving_size || '1 Portion');
+      applyPortionSpecState(existingRec.serving_size || variantObj?.name || '1 Portion');
       setRecipePreparationSteps(existingRec.preparation_steps || '');
       const ings = existingRec.inventory_recipe_ingredients || [];
       setRecipeIngredientsList(
@@ -694,9 +764,92 @@ export default function InventoryMobileScreen({ route, navigation }) {
         })
       );
     } else {
+      applyPortionSpecState(variantObj ? variantObj.name : '1 Portion');
       setRecipeIngredientsList([]);
     }
     setShowRecipeModal(true);
+  };
+
+  const handleCreateInlineVariant = async () => {
+    const dish = selectedMenuItemForRecipe;
+    if (!dish || isAddingVariant) return;
+    const cleanName = newVariantName.trim();
+    if (!cleanName) {
+      Alert.alert('Validation Error', 'Enter a portion variant name (e.g. 200 gram, 300 gram).');
+      return;
+    }
+
+    const existingVariants = Array.isArray(dish.variants) ? dish.variants : [];
+    const duplicate = existingVariants.find(
+      v => String(v.name || '').trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    if (duplicate) {
+      Alert.alert('Duplicate Variant', `Variant "${cleanName}" already exists on this dish.`);
+      return;
+    }
+
+    const numericPrice = newVariantPrice.trim()
+      ? Number.parseFloat(newVariantPrice)
+      : Number(dish.price || 0);
+    if (!Number.isFinite(numericPrice) || numericPrice < 0) {
+      Alert.alert('Validation Error', 'Please enter a valid selling price.');
+      return;
+    }
+
+    setIsAddingVariant(true);
+    try {
+      const { data: createdVariant, error: varErr } = await supabase
+        .from('menu_item_variants')
+        .insert({
+          menu_item_id: dish.id,
+          name: cleanName,
+          price: numericPrice,
+          display_order: existingVariants.length,
+          is_available: true,
+        })
+        .select()
+        .single();
+
+      if (varErr || !createdVariant) {
+        throw new Error(varErr?.message || 'Failed to add portion variant');
+      }
+
+      if (!dish.has_variants) {
+        await supabase
+          .from('menu_items')
+          .update({ has_variants: true, updated_at: new Date().toISOString() })
+          .eq('id', dish.id);
+      }
+
+      const prevPortionLabel = recipeServingSize;
+      const validCurrentRows = recipeIngredientsList.filter(r => r.inventory_item_id && Number(r.quantity) > 0);
+      const scaleRatio = computePortionScaleRatio(prevPortionLabel, cleanName);
+
+      const nextVariants = [...existingVariants, createdVariant];
+      setMenuItems(prev => prev.map(m => (m.id === dish.id ? { ...m, has_variants: true, variants: nextVariants } : m)));
+      setSelectedMenuItemForRecipe(prev => (prev ? { ...prev, has_variants: true, variants: nextVariants } : prev));
+      setSelectedRecipeVariantId(createdVariant.id);
+      applyPortionSpecState(cleanName);
+
+      if (validCurrentRows.length > 0 && scaleRatio !== null && scaleRatio > 0) {
+        setRecipeIngredientsList(
+          scaleRecipeIngredients(validCurrentRows, scaleRatio).map(row => ({
+            ...row,
+            quantity: String(row.quantity),
+          }))
+        );
+      } else {
+        setRecipeIngredientsList([]);
+      }
+
+      setShowAddVariantInline(false);
+      setNewVariantName('');
+      setNewVariantPrice('');
+    } catch (e) {
+      Alert.alert('Error', e?.message || 'Could not add portion variant.');
+    } finally {
+      setIsAddingVariant(false);
+    }
   };
 
   const handleAddIngredientToRecipe = () => {
@@ -771,7 +924,10 @@ export default function InventoryMobileScreen({ route, navigation }) {
     setSavingRecipe(true);
     try {
       let recipeId = null;
-      const existingRec = recipes.find(r => r.menu_item_id === selectedMenuItemForRecipe.id);
+      const existingRec = recipes.find(r =>
+        r.menu_item_id === selectedMenuItemForRecipe.id &&
+        (selectedRecipeVariantId ? r.variant_id === selectedRecipeVariantId : (!r.variant_id || r.variant_id === null))
+      );
 
       if (existingRec?.id) {
         recipeId = existingRec.id;
@@ -794,6 +950,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
           .insert([{
             restaurant_id: restaurantId,
             menu_item_id: selectedMenuItemForRecipe.id,
+            variant_id: selectedRecipeVariantId || null,
             serving_size: recipeServingSize.trim() || '1 Portion',
             preparation_steps: recipePreparationSteps.trim() || 'Standard culinary method',
             updated_at: new Date().toISOString()
@@ -830,6 +987,25 @@ export default function InventoryMobileScreen({ route, navigation }) {
           .insert(ingredientsToInsert);
 
         if (ingErr) throw ingErr;
+
+        if (syncLinkedVariantsOnSave && portionScaleSources.length > 0) {
+          const compatibleSiblings = portionScaleSources.filter(
+            src => src.scaleToSiblingRatio !== null && src.scaleToSiblingRatio > 0 && src.scaleToSiblingRatio !== 1
+          );
+          for (const sibling of compatibleSiblings) {
+            const scaledRows = scaleRecipeIngredients(validIngredients, sibling.scaleToSiblingRatio);
+            await supabase.from('inventory_recipe_ingredients').delete().eq('recipe_id', sibling.recipe.id);
+            await supabase.from('inventory_recipe_ingredients').insert(
+              scaledRows.map(ri => ({
+                recipe_id: sibling.recipe.id,
+                inventory_item_id: ri.inventory_item_id,
+                quantity: parseFloat(ri.quantity) || 1,
+                unit: ri.unit || 'gram',
+                notes: ''
+              }))
+            );
+          }
+        }
       } else if (recipeId) {
         // No ingredients left: delete empty recipe and restore dish availability
         await supabase.from('inventory_recipes').delete().eq('id', recipeId).eq('restaurant_id', restaurantId);
@@ -843,9 +1019,10 @@ export default function InventoryMobileScreen({ route, navigation }) {
       Alert.alert(
         validIngredients.length > 0 ? 'Recipe Saved' : 'Recipe Removed',
         validIngredients.length > 0
-          ? `Saved recipe for "${selectedMenuItemForRecipe.name}" with ${validIngredients.length} ingredient(s)!\nTotal portion cost: ₹${totalRecipeCost.toFixed(2)}`
+          ? `Saved recipe for "${selectedMenuItemForRecipe.name}" (${recipeServingSize || '1 Portion'}) with ${validIngredients.length} ingredient(s)!\nTotal portion cost: ₹${totalRecipeCost.toFixed(2)}`
           : `Removed recipe for "${selectedMenuItemForRecipe.name}" and restored dish availability.`
       );
+      setSyncLinkedVariantsOnSave(false);
       setShowRecipeModal(false);
       await loadInventoryData();
     } catch (e) {
@@ -855,8 +1032,11 @@ export default function InventoryMobileScreen({ route, navigation }) {
     }
   };
 
-  const handleDeleteRecipe = (menuItem) => {
-    const existingRec = recipes.find(r => r.menu_item_id === menuItem.id);
+  const handleDeleteRecipe = (menuItem, variantId = null) => {
+    const existingRec = recipes.find(r =>
+      r.menu_item_id === menuItem.id &&
+      (variantId ? r.variant_id === variantId : (!r.variant_id || r.variant_id === null))
+    ) || recipes.find(r => r.menu_item_id === menuItem.id);
     if (!existingRec?.id) return;
     Alert.alert(
       'Delete Recipe',
@@ -953,6 +1133,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
       const data = await generateDishRecipeAI(dish || 'Culinary Special', {
         imageBase64: aiRecipeImageBase64 || undefined,
         language: aiRecipeLang,
+        targetServingSize: aiTargetServingSize.trim() || undefined,
         restaurantId,
         accessToken
       });
@@ -1072,13 +1253,20 @@ export default function InventoryMobileScreen({ route, navigation }) {
     if (!targetDish) {
       targetDish = selectedMenuItemForRecipe || menuItems[0];
     }
+    const activeVariantId =
+      selectedMenuItemForRecipe?.id === targetDish?.id ? selectedRecipeVariantId : null;
     setSelectedMenuItemForRecipe(targetDish);
+    setSelectedRecipeVariantId(activeVariantId);
+    applyPortionSpecState(servingSize);
 
     // 3. AUTO-SAVE: Automatically save recipe to DB on first attempt
     if (targetDish && targetDish.id && convertedList.length > 0) {
       try {
         let recId = null;
-        const existingRec = recipes.find(r => r.menu_item_id === targetDish.id);
+        const existingRec = recipes.find(r =>
+          r.menu_item_id === targetDish.id &&
+          (activeVariantId ? r.variant_id === activeVariantId : (!r.variant_id || r.variant_id === null))
+        );
         if (existingRec?.id) {
           recId = existingRec.id;
           await supabase
@@ -1097,6 +1285,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
             .insert([{
               restaurant_id: restaurantId,
               menu_item_id: targetDish.id,
+              variant_id: activeVariantId || null,
               serving_size: servingSize,
               preparation_steps: preparationSteps,
               updated_at: new Date().toISOString()
@@ -1261,7 +1450,9 @@ export default function InventoryMobileScreen({ route, navigation }) {
 
   // Render Recipe Card for Menu Items
   const renderRecipeCard = ({ item: menuItem }) => {
-    const existingRec = recipes.find(r => r.menu_item_id === menuItem.id);
+    const existingRec =
+      recipes.find(r => r.menu_item_id === menuItem.id && (!r.variant_id || r.variant_id === null)) ||
+      recipes.find(r => r.menu_item_id === menuItem.id);
     const ingredients = existingRec?.inventory_recipe_ingredients || [];
 
     // Calculate recipe total cost
@@ -1271,6 +1462,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
     }, 0);
 
     const hasRecipe = Boolean(existingRec && ingredients.length > 0);
+    const dishVariants = Array.isArray(menuItem.variants) ? menuItem.variants : [];
 
     return (
       <View style={styles.recipeCard}>
@@ -1284,9 +1476,9 @@ export default function InventoryMobileScreen({ route, navigation }) {
           </View>
           <View style={{ flex: 1, marginLeft: 10 }}>
             <Text style={styles.recipeTitle}>{menuItem.name}</Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2, flexWrap: 'wrap' }}>
               <Text style={styles.recipeSub}>
-                ₹{menuItem.price || 0}
+                ₹{menuItem.price || 0}{existingRec?.serving_size ? ` · ${existingRec.serving_size}` : ''}
               </Text>
               {hasRecipe ? (
                 <Text style={{ fontSize: 12, fontWeight: '600', color: '#047857' }}>
@@ -1300,6 +1492,33 @@ export default function InventoryMobileScreen({ route, navigation }) {
             </View>
           </View>
         </View>
+
+        {dishVariants.length > 0 && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8, marginBottom: 4 }}>
+            {dishVariants.map(v => {
+              const vRec = recipes.find(r => r.menu_item_id === menuItem.id && r.variant_id === v.id);
+              const vConfigured = Boolean(vRec?.inventory_recipe_ingredients?.length > 0);
+              return (
+                <TouchableOpacity
+                  key={v.id}
+                  onPress={() => handleOpenRecipeModal(menuItem, v.id)}
+                  style={{
+                    paddingHorizontal: 9,
+                    paddingVertical: 4,
+                    borderRadius: 8,
+                    backgroundColor: vConfigured ? '#ecfdf5' : '#f8fafc',
+                    borderWidth: 1,
+                    borderColor: vConfigured ? '#a7f3d0' : '#e2e8f0',
+                  }}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: vConfigured ? '#047857' : '#475569' }}>
+                    {v.name} (₹{v.price}){vConfigured ? ' ✓' : ''}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
 
         {hasRecipe && (
           <View style={styles.ingredientsList}>
@@ -1331,6 +1550,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
             style={styles.recipeActionBtnAi}
             onPress={() => {
               setAiRecipeDishName(menuItem.name || '');
+              setAiTargetServingSize(existingRec?.serving_size || '');
               setAiRecipeImageUri(null);
               setAiRecipeImageBase64(null);
               setAiDraftRecipe(null);
@@ -2003,18 +2223,129 @@ export default function InventoryMobileScreen({ route, navigation }) {
                 ))}
               </ScrollView>
 
+              {/* Portion / Variant Selector + Inline Add Variant */}
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                <Text style={styles.inputLabel}>Portion / Size Variant</Text>
+                <TouchableOpacity
+                  onPress={() => {
+                    setShowAddVariantInline(prev => !prev);
+                    if (!showAddVariantInline) {
+                      setNewVariantName(recipeServingSize && recipeServingSize !== '1 Portion' ? recipeServingSize : '');
+                      setNewVariantPrice(String(selectedMenuItemForRecipe?.price || ''));
+                    }
+                  }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#059669' }}>
+                    {showAddVariantInline ? 'Close' : '+ Add Size Variant'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
+                <TouchableOpacity
+                  style={[styles.dropdownSelectChip, !selectedRecipeVariantId && styles.dropdownSelectChipActive]}
+                  onPress={() => selectedMenuItemForRecipe && handleOpenRecipeModal(selectedMenuItemForRecipe, null)}
+                >
+                  <Text style={[styles.dropdownSelectChipText, !selectedRecipeVariantId && styles.dropdownSelectChipTextActive]}>
+                    Base Dish (₹{selectedMenuItemForRecipe?.price || 0})
+                  </Text>
+                </TouchableOpacity>
+                {(selectedMenuItemForRecipe?.variants || []).map(v => (
+                  <TouchableOpacity
+                    key={v.id}
+                    style={[styles.dropdownSelectChip, selectedRecipeVariantId === v.id && styles.dropdownSelectChipActive]}
+                    onPress={() => handleOpenRecipeModal(selectedMenuItemForRecipe, v.id)}
+                  >
+                    <Text style={[styles.dropdownSelectChipText, selectedRecipeVariantId === v.id && styles.dropdownSelectChipTextActive]}>
+                      {v.name} (₹{v.price})
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+
+              {showAddVariantInline && (
+                <View style={{ backgroundColor: '#f8fafc', borderRadius: 10, padding: 10, borderWidth: 1, borderColor: '#e2e8f0', marginBottom: 12 }}>
+                  <View style={styles.modalRow}>
+                    <TextInput
+                      style={[styles.modalInput, { flex: 1.5, marginRight: 6, marginBottom: 0 }]}
+                      placeholder="e.g. 200 gram, 300 gram"
+                      value={newVariantName}
+                      onChangeText={setNewVariantName}
+                    />
+                    <TextInput
+                      style={[styles.modalInput, { flex: 1, marginBottom: 0 }]}
+                      placeholder="₹ Price"
+                      keyboardType="numeric"
+                      value={newVariantPrice}
+                      onChangeText={setNewVariantPrice}
+                    />
+                  </View>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      {PORTION_QUICK_PRESETS.filter(p => p.unit === 'gram').map(p => (
+                        <TouchableOpacity
+                          key={p.label}
+                          onPress={() => setNewVariantName(p.label)}
+                          style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#cbd5e1' }}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: '#334155' }}>{p.shortLabel}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                    <TouchableOpacity
+                      onPress={handleCreateInlineVariant}
+                      disabled={isAddingVariant}
+                      style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: '#0f172a' }}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#ffffff' }}>
+                        {isAddingVariant ? 'Adding...' : 'Create'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+
+              {/* Structured Portion Label Builder (Quick Presets + Number + Unit + Custom Label) */}
+              <Text style={styles.inputLabel}>Portion Weight / Label</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                {PORTION_QUICK_PRESETS.map(p => {
+                  const active = recipeServingSize.trim().toLowerCase() === p.label.toLowerCase();
+                  return (
+                    <TouchableOpacity
+                      key={p.label}
+                      onPress={() => applyPortionAmountAndUnit(String(p.amount), p.unit)}
+                      style={[styles.dropdownSelectChip, active && styles.dropdownSelectChipActive]}
+                    >
+                      <Text style={[styles.dropdownSelectChipText, active && styles.dropdownSelectChipTextActive]}>
+                        {p.shortLabel}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
               <View style={styles.modalRow}>
-                <View style={{ flex: 1, marginRight: 8 }}>
-                  <Text style={styles.inputLabel}>Serving Standard</Text>
+                <View style={{ flex: 0.9, marginRight: 6 }}>
+                  <Text style={{ fontSize: 10, color: '#64748b', fontWeight: '700', marginBottom: 4 }}>Amount</Text>
                   <TextInput
                     style={styles.modalInput}
-                    placeholder="1 Portion / Standard Serving"
-                    value={recipeServingSize}
-                    onChangeText={setRecipeServingSize}
+                    keyboardType="numeric"
+                    placeholder="200"
+                    value={recipePortionNumber}
+                    onChangeText={val => applyPortionAmountAndUnit(val, recipePortionUnit)}
                   />
                 </View>
-                <View style={{ flex: 1, marginLeft: 8 }}>
-                  <Text style={styles.inputLabel}>Portion Cost Preview</Text>
+                <View style={{ flex: 1.4, marginRight: 6 }}>
+                  <Text style={{ fontSize: 10, color: '#64748b', fontWeight: '700', marginBottom: 4 }}>Label</Text>
+                  <TextInput
+                    style={styles.modalInput}
+                    placeholder="200 gram / 1 Portion"
+                    value={recipeServingSize}
+                    onChangeText={applyPortionSpecState}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 10, color: '#64748b', fontWeight: '700', marginBottom: 4 }}>Cost ({recipeServingSize || '1 Portion'})</Text>
                   <TextInput
                     style={[styles.modalInput, { backgroundColor: '#f5f3ff', color: '#7c3aed', fontWeight: '700' }]}
                     editable={false}
@@ -2022,6 +2353,68 @@ export default function InventoryMobileScreen({ route, navigation }) {
                   />
                 </View>
               </View>
+
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+                {PORTION_UNITS.map(u => {
+                  const active = recipePortionUnit === u;
+                  return (
+                    <TouchableOpacity
+                      key={u}
+                      onPress={() => applyPortionAmountAndUnit(recipePortionNumber, u)}
+                      style={[styles.dropdownSelectChip, active && styles.dropdownSelectChipActive]}
+                    >
+                      <Text style={[styles.dropdownSelectChipText, active && styles.dropdownSelectChipTextActive]}>
+                        {u}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              {portionScaleSources.length > 0 && (
+                <View style={{ backgroundColor: '#f8fafc', borderRadius: 10, padding: 10, borderWidth: 1, borderColor: '#e2e8f0', marginBottom: 10 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#475569', marginBottom: 6 }}>
+                    Auto-scale from existing recipe:
+                  </Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    {portionScaleSources.map(src => {
+                      const hasRatio = src.scaleFromRatio !== null && src.scaleFromRatio > 0;
+                      const activeRatio = hasRatio ? src.scaleFromRatio : 1;
+                      return (
+                        <TouchableOpacity
+                          key={src.recipe.id}
+                          onPress={() => {
+                            const mapped = (src.recipe.inventory_recipe_ingredients || []).map(ri => {
+                              const invItem = inventoryItems.find(i => i.id === ri.inventory_item_id) || ri.inventory_items;
+                              return {
+                                inventory_item_id: ri.inventory_item_id,
+                                name: invItem?.name || 'Ingredient',
+                                quantity: String(ri.quantity || '100'),
+                                unit: ri.unit || invItem?.unit || 'gram',
+                                cost_per_unit: invItem?.cost_per_unit || 0
+                              };
+                            });
+                            setRecipeIngredientsList(
+                              scaleRecipeIngredients(mapped, activeRatio).map(row => ({
+                                ...row,
+                                quantity: String(row.quantity)
+                              }))
+                            );
+                            if (!recipePreparationSteps && src.recipe.preparation_steps) {
+                              setRecipePreparationSteps(src.recipe.preparation_steps);
+                            }
+                          }}
+                          style={styles.dropdownSelectChip}
+                        >
+                          <Text style={styles.dropdownSelectChipText}>
+                            {hasRatio ? `Scale from ${src.displayName} (${activeRatio}x)` : `Copy from ${src.displayName}`}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+              )}
 
               {/* Recipe Ingredients Header */}
               <View style={styles.ingredientsHeaderRow}>
@@ -2098,6 +2491,25 @@ export default function InventoryMobileScreen({ route, navigation }) {
                   </View>
                 );
               })}
+
+              {portionScaleSources.some(s => s.scaleToSiblingRatio !== null && s.scaleToSiblingRatio > 0 && s.scaleToSiblingRatio !== 1) && (
+                <TouchableOpacity
+                  onPress={() => setSyncLinkedVariantsOnSave(prev => !prev)}
+                  style={{ flexDirection: 'row', alignItems: 'center', marginTop: 12, gap: 8 }}
+                >
+                  <Ionicons
+                    name={syncLinkedVariantsOnSave ? 'checkbox' : 'square-outline'}
+                    size={18}
+                    color={syncLinkedVariantsOnSave ? '#7c3aed' : '#64748b'}
+                  />
+                  <Text style={{ fontSize: 12, fontWeight: '600', color: '#334155', flex: 1 }}>
+                    Also re-scale {portionScaleSources
+                      .filter(s => s.scaleToSiblingRatio !== null && s.scaleToSiblingRatio > 0 && s.scaleToSiblingRatio !== 1)
+                      .map(s => `${s.label} (${s.scaleToSiblingRatio}x)`)
+                      .join(', ')} on save
+                  </Text>
+                </TouchableOpacity>
+              )}
 
               <TouchableOpacity
                 style={[styles.modalSubmitBtn, { backgroundColor: '#7c3aed', marginTop: 16 }]}
@@ -2209,6 +2621,31 @@ export default function InventoryMobileScreen({ route, navigation }) {
                 value={aiRecipeDishName}
                 onChangeText={setAiRecipeDishName}
               />
+
+              {/* Target Portion / Weight Input */}
+              <Text style={styles.inputLabel}>Target Portion / Weight (Optional)</Text>
+              <TextInput
+                style={styles.modalInput}
+                placeholder="e.g. 200 gram, 300 gram, 1 Portion"
+                value={aiTargetServingSize}
+                onChangeText={setAiTargetServingSize}
+              />
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                {PORTION_QUICK_PRESETS.map(p => {
+                  const active = aiTargetServingSize.trim().toLowerCase() === p.label.toLowerCase();
+                  return (
+                    <TouchableOpacity
+                      key={p.label}
+                      onPress={() => setAiTargetServingSize(p.label)}
+                      style={[styles.dropdownSelectChip, active && styles.dropdownSelectChipActive]}
+                    >
+                      <Text style={[styles.dropdownSelectChipText, active && styles.dropdownSelectChipTextActive]}>
+                        {p.shortLabel}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
 
               {/* Recipe Language Toggle (English vs Hinglish) */}
               <Text style={styles.inputLabel}>Recipe &amp; Ingredients Language</Text>
