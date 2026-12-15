@@ -13,6 +13,8 @@ import { fetchWithAuth } from '../lib/apiClient';
 import { COLORS } from '../lib/theme';
 import { getNotificationDiagnostics } from '../lib/notifications';
 
+const MAX_MOBILE_GAME_STAGE = 50;
+
 const DEFAULT_MOBILE_GAME_STAGES = [
   { stage: 1, label: '₹15 OFF Next Order', discount_type: 'flat', discount_value: 15, max_discount: 0, min_order_amount: 149 },
   { stage: 2, label: '₹30 OFF Next Order', discount_type: 'flat', discount_value: 30, max_discount: 0, min_order_amount: 199 },
@@ -23,6 +25,32 @@ const DEFAULT_MOBILE_GAME_STAGES = [
   { stage: 7, label: '₹125 OFF Feast', discount_type: 'flat', discount_value: 125, max_discount: 0, min_order_amount: 449 },
   { stage: 8, label: '30% OFF Master Bonus', discount_type: 'percentage', discount_value: 30, max_discount: 250, min_order_amount: 499 },
 ];
+
+function getDefaultMobileStageReward(stageNum) {
+  const s = Math.min(MAX_MOBILE_GAME_STAGE, Math.max(1, Math.round(stageNum || 1)));
+  if (s <= DEFAULT_MOBILE_GAME_STAGES.length) {
+    return { ...DEFAULT_MOBILE_GAME_STAGES[s - 1] };
+  }
+  const tier = Math.floor((s - 1) / 5);
+  const isFiveMilestone = s % 5 === 0;
+  const pct = Math.min(50, 25 + tier * 3 + (isFiveMilestone ? 2 : 0));
+  const cap = Math.min(500, 200 + tier * 35 + (isFiveMilestone ? 25 : 0));
+  const minBill = Math.min(999, 449 + tier * 50);
+  return {
+    stage: s,
+    label: isFiveMilestone ? `${pct}% OFF Milestone S${s}` : `${pct}% OFF Stage ${s}`,
+    discount_type: 'percentage',
+    discount_value: pct,
+    max_discount: cap,
+    min_order_amount: minBill,
+  };
+}
+
+function isMobileMilestoneStage(stageNum, finalStage) {
+  if (finalStage <= 8) return stageNum >= 1 && stageNum <= finalStage;
+  if (stageNum === finalStage || stageNum <= 3) return true;
+  return stageNum % 5 === 0;
+}
 
 export default function AccountScreen({ route }) {
   const profile = route?.params?.profile ?? {};
@@ -71,6 +99,7 @@ export default function AccountScreen({ route }) {
   const [gameReloadMinOrder, setGameReloadMinOrder] = useState('149');
   const [gameReloadLives, setGameReloadLives] = useState('5');
   const [gameStages, setGameStages] = useState(DEFAULT_MOBILE_GAME_STAGES.slice(0, 5));
+  const [showAllMobileStages, setShowAllMobileStages] = useState(false);
   const [cachedSpinRewards, setCachedSpinRewards] = useState([]);
   const [rewardAnalytics, setRewardAnalytics] = useState(null);
   const [rewardMenuItems, setRewardMenuItems] = useState([]);
@@ -291,7 +320,7 @@ export default function AccountScreen({ route }) {
       if (res.ok && json?.success) {
         setRewardMode(json.reward_mode || 'spin');
         const cfg = json.game_reward_config || {};
-        const finalStg = Math.min(8, Math.max(2, Number(cfg.final_stage || 5)));
+        const finalStg = Math.min(MAX_MOBILE_GAME_STAGE, Math.max(2, Number(cfg.final_stage || 5)));
         setGameFinalStage(finalStg);
         setGameMinOrder(String(cfg.min_order_to_play ?? 149));
         setGameMaxLives(String(cfg.max_lives ?? 10));
@@ -300,7 +329,13 @@ export default function AccountScreen({ route }) {
         setGameSameTableRedeem(Boolean(cfg.allow_same_table_redeem));
         setGameReloadMinOrder(String(cfg.reload_order_amount ?? 149));
         setGameReloadLives(String(cfg.reload_lives ?? 5));
-        setGameStages(Array.isArray(cfg.stages) && cfg.stages.length > 0 ? cfg.stages : DEFAULT_MOBILE_GAME_STAGES.slice(0, finalStg));
+        const incomingStages = Array.isArray(cfg.stages) ? cfg.stages : [];
+        const hydratedStages = [];
+        for (let i = 1; i <= finalStg; i++) {
+          const match = incomingStages.find(st => Number(st?.stage) === i);
+          hydratedStages.push(match || getDefaultMobileStageReward(i));
+        }
+        setGameStages(hydratedStages);
         setCachedSpinRewards(Array.isArray(json.spin_rewards) ? json.spin_rewards : []);
         setRewardAnalytics(json.analytics || null);
         setRewardMenuItems(Array.isArray(json.menu_items) ? json.menu_items : []);
@@ -315,17 +350,25 @@ export default function AccountScreen({ route }) {
     }
   };
 
-  const handleMobileFinalStageChange = (delta) => {
-    const nextFinal = Math.min(8, Math.max(2, gameFinalStage + delta));
+  const setMobileFinalStageExact = (rawNext) => {
+    const nextFinal = Math.min(MAX_MOBILE_GAME_STAGE, Math.max(2, Math.round(Number(rawNext || 5))));
     setGameFinalStage(nextFinal);
     setGameStages(prev => {
       const next = [];
       for (let i = 1; i <= nextFinal; i++) {
         const match = prev.find(st => Number(st.stage) === i);
-        next.push(match || { ...DEFAULT_MOBILE_GAME_STAGES[i - 1] });
+        next.push(match || getDefaultMobileStageReward(i));
       }
       return next;
     });
+  };
+
+  const handleMobileFinalStageChange = (delta) => {
+    setMobileFinalStageExact(gameFinalStage + delta);
+  };
+
+  const updateMobileStageByNumber = (stageNum, updater) => {
+    setGameStages(prev => prev.map(item => (Number(item.stage) === Number(stageNum) ? updater(item) : item)));
   };
 
   const handleCreateMobileCoupon = async () => {
@@ -1109,8 +1152,8 @@ export default function AccountScreen({ route }) {
                       </View>
                     )}
 
-                    <Text style={styles.fieldLabel}>FINAL STAGE CAP (2–8)</Text>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+                    <Text style={styles.fieldLabel}>FINAL STAGE CAP (2–50)</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 }}>
                       <TouchableOpacity
                         onPress={() => handleMobileFinalStageChange(-1)}
                         style={{ paddingHorizontal: 14, paddingVertical: 6, borderRadius: 8, backgroundColor: '#f1f5f9' }}
@@ -1126,6 +1169,26 @@ export default function AccountScreen({ route }) {
                       >
                         <Text style={{ fontWeight: '800', fontSize: 16 }}>+</Text>
                       </TouchableOpacity>
+                    </View>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                      {[5, 8, 15, 25, 50].map(preset => (
+                        <TouchableOpacity
+                          key={preset}
+                          onPress={() => setMobileFinalStageExact(preset)}
+                          style={{
+                            paddingHorizontal: 10,
+                            paddingVertical: 5,
+                            borderRadius: 7,
+                            backgroundColor: gameFinalStage === preset ? '#0f172a' : '#f1f5f9',
+                            borderWidth: 1,
+                            borderColor: gameFinalStage === preset ? '#0f172a' : '#cbd5e1',
+                          }}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: '800', color: gameFinalStage === preset ? '#ffffff' : '#334155' }}>
+                            {preset} Stages
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
                     </View>
 
                     <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -1214,14 +1277,31 @@ export default function AccountScreen({ route }) {
                       </TouchableOpacity>
                     </View>
 
-                    <Text style={styles.fieldLabel}>STAGE REWARD VALUES</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+                      <Text style={[styles.fieldLabel, { marginBottom: 0 }]}>
+                        STAGE REWARD VALUES ({gameFinalStage > 8 && !showAllMobileStages ? 'MILESTONES' : `1–${gameFinalStage}`})
+                      </Text>
+                      {gameFinalStage > 8 && (
+                        <TouchableOpacity
+                          onPress={() => setShowAllMobileStages(v => !v)}
+                          style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, backgroundColor: '#e2e8f0' }}
+                        >
+                          <Text style={{ fontSize: 10, fontWeight: '800', color: '#0f172a' }}>
+                            {showAllMobileStages ? 'Milestones Only' : `Show All ${gameFinalStage}`}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingBottom: 4 }}>
                       <Text style={{ fontSize: 9, fontWeight: '800', color: '#64748b', width: 34 }}>STAGE</Text>
                       <Text style={{ fontSize: 9, fontWeight: '800', color: '#64748b', width: 38 }}>TYPE</Text>
                       <Text style={{ fontSize: 9, fontWeight: '800', color: '#64748b', flex: 1.3 }}>VALUE / DISH</Text>
                       <Text style={{ fontSize: 9, fontWeight: '800', color: '#64748b', flex: 1 }}>MIN BILL ₹</Text>
                     </View>
-                    {gameStages.map((st, idx) => (
+                    {(gameFinalStage > 8 && !showAllMobileStages
+                      ? gameStages.filter(st => isMobileMilestoneStage(Number(st.stage), gameFinalStage))
+                      : gameStages
+                    ).map((st) => (
                       <View
                         key={st.stage}
                         style={{
@@ -1241,8 +1321,7 @@ export default function AccountScreen({ route }) {
                         </Text>
                         <TouchableOpacity
                           onPress={() => {
-                            setGameStages(prev => prev.map((item, i) => {
-                              if (i !== idx) return item;
+                            updateMobileStageByNumber(st.stage, item => {
                               const nextType = item.discount_type === 'flat' ? 'percentage' : item.discount_type === 'percentage' ? 'free_item' : 'flat';
                               if (nextType === 'free_item') {
                                 const firstDish = rewardMenuItems[0];
@@ -1268,7 +1347,7 @@ export default function AccountScreen({ route }) {
                                 free_item_price: 0,
                                 label: nextType === 'flat' ? `₹${safeVal} OFF Next Order` : `${safeVal}% OFF Next Order`,
                               };
-                            }));
+                            });
                           }}
                           style={{ paddingHorizontal: 8, paddingVertical: 5, borderRadius: 6, backgroundColor: st.discount_type === 'free_item' ? '#dcfce7' : '#e2e8f0' }}
                         >
@@ -1283,18 +1362,14 @@ export default function AccountScreen({ route }) {
                                 const curIdx = rewardMenuItems.findIndex(m => m.id === st.free_item_id);
                                 const nextDish = rewardMenuItems[(curIdx + 1) % rewardMenuItems.length];
                                 const dPrice = Math.max(0, Math.round(Number(nextDish?.price || 0)));
-                                setGameStages(prev => prev.map((item, i) => (
-                                  i === idx
-                                    ? {
-                                        ...item,
-                                        free_item_id: nextDish.id,
-                                        free_item_name: nextDish.name,
-                                        free_item_price: dPrice,
-                                        discount_value: dPrice,
-                                        label: `Free ${nextDish.name}`,
-                                      }
-                                    : item
-                                )));
+                                updateMobileStageByNumber(st.stage, item => ({
+                                  ...item,
+                                  free_item_id: nextDish.id,
+                                  free_item_name: nextDish.name,
+                                  free_item_price: dPrice,
+                                  discount_value: dPrice,
+                                  label: `Free ${nextDish.name}`,
+                                }));
                               }}
                               style={{ flex: 1.5, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 6, backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#86efac' }}
                             >
@@ -1307,9 +1382,11 @@ export default function AccountScreen({ route }) {
                               style={[styles.input, { flex: 1.5, marginBottom: 0, paddingVertical: 5 }]}
                               value={st.free_item_name || ''}
                               onChangeText={(txt) => {
-                                setGameStages(prev => prev.map((item, i) => (
-                                  i === idx ? { ...item, free_item_name: txt, label: txt.trim() ? `Free ${txt.trim()}` : 'Free Dish' } : item
-                                )));
+                                updateMobileStageByNumber(st.stage, item => ({
+                                  ...item,
+                                  free_item_name: txt,
+                                  label: txt.trim() ? `Free ${txt.trim()}` : 'Free Dish',
+                                }));
                               }}
                               placeholder="Dish Name"
                             />
@@ -1322,20 +1399,16 @@ export default function AccountScreen({ route }) {
                             onChangeText={(txt) => {
                               const clean = txt.replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '');
                               const val = clean === '' ? '' : Number(clean);
-                              setGameStages(prev => prev.map((item, i) => (
-                                i === idx
-                                  ? {
-                                      ...item,
-                                      discount_value: val,
-                                      label:
-                                        val === ''
-                                          ? item.label
-                                          : item.discount_type === 'flat'
-                                            ? `₹${val} OFF Next Order`
-                                            : `${val}% OFF Next Order`,
-                                    }
-                                  : item
-                              )));
+                              updateMobileStageByNumber(st.stage, item => ({
+                                ...item,
+                                discount_value: val,
+                                label:
+                                  val === ''
+                                    ? item.label
+                                    : item.discount_type === 'flat'
+                                      ? `₹${val} OFF Next Order`
+                                      : `${val}% OFF Next Order`,
+                              }));
                             }}
                             placeholder="Val"
                           />
@@ -1347,7 +1420,7 @@ export default function AccountScreen({ route }) {
                           onChangeText={(txt) => {
                             const clean = txt.replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '');
                             const minVal = clean === '' ? '' : Number(clean);
-                            setGameStages(prev => prev.map((item, i) => (i === idx ? { ...item, min_order_amount: minVal } : item)));
+                            updateMobileStageByNumber(st.stage, item => ({ ...item, min_order_amount: minVal }));
                           }}
                           placeholder="Min ₹"
                         />
