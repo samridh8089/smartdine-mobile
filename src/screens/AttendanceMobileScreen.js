@@ -29,6 +29,7 @@ export default function AttendanceMobileScreen({ route, navigation }) {
   const [refreshing, setRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [todayAttendance, setTodayAttendance] = useState(null);
+  const [resolvedSelfieUri, setResolvedSelfieUri] = useState(null);
   const [staffInfo, setStaffInfo] = useState(profile);
   const [currentTime, setCurrentTime] = useState(new Date());
 
@@ -95,6 +96,47 @@ export default function AttendanceMobileScreen({ route, navigation }) {
     loadAttendance();
   }, [loadAttendance]);
 
+  // Resolve private attendance selfie path cleanly without passing raw bucket paths to <Image>
+  useEffect(() => {
+    let active = true;
+    const rawSelfie = todayAttendance?.selfie_url;
+    if (!rawSelfie) return;
+
+    if (
+      rawSelfie.startsWith('http://') ||
+      rawSelfie.startsWith('https://') ||
+      rawSelfie.startsWith('data:') ||
+      rawSelfie.startsWith('file://')
+    ) {
+      setResolvedSelfieUri(rawSelfie);
+      return;
+    }
+
+    const role = (profile?.role || '').toLowerCase();
+    if (!restaurantId || !['owner', 'manager', 'super_admin'].includes(role)) {
+      return;
+    }
+
+    (async () => {
+      try {
+        const res = await fetchWithAuth(
+          `/api/attendance/selfie-url?restaurantId=${encodeURIComponent(restaurantId)}&path=${encodeURIComponent(rawSelfie)}`
+        );
+        if (!res.ok) return;
+        const data = await res.json().catch(() => ({}));
+        if (active && data?.signedUrl) {
+          setResolvedSelfieUri(data.signedUrl);
+        }
+      } catch {
+        // Fallback badge renders safely if offline or signed URL unavailable
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [restaurantId, profile?.role, todayAttendance?.selfie_url]);
+
   // Request camera and take selfie punch
   const handleTakeSelfieAndPunch = async (punchType = 'in') => {
     if (submitting) return;
@@ -148,6 +190,9 @@ export default function AttendanceMobileScreen({ route, navigation }) {
         if (data.success && data.attendance) {
           punchSuccess = true;
           recordedAttendance = data.attendance;
+          if (base64Data) {
+            setResolvedSelfieUri(base64Data);
+          }
         } else {
           throw new Error(data.error || 'Server rejected punch');
         }
@@ -314,10 +359,16 @@ export default function AttendanceMobileScreen({ route, navigation }) {
               {/* Selfie preview if available */}
               {todayAttendance?.selfie_url ? (
                 <View style={styles.selfieThumbContainer}>
-                  <Image source={{ uri: todayAttendance.selfie_url }} style={styles.selfieThumb} />
+                  {resolvedSelfieUri ? (
+                    <Image source={{ uri: resolvedSelfieUri }} style={styles.selfieThumb} />
+                  ) : (
+                    <View style={[styles.selfieThumb, { alignItems: 'center', justifyContent: 'center', backgroundColor: '#ecfdf5' }]}>
+                      <Ionicons name="shield-checkmark" size={22} color="#059669" />
+                    </View>
+                  )}
                   <View style={{ marginLeft: 12, justifyContent: 'center' }}>
                     <Text style={{ fontSize: 12, fontWeight: '700', color: '#0f172a' }}>Selfie Verified</Text>
-                    <Text style={{ fontSize: 11, color: '#64748b' }}>Punched via Camera</Text>
+                    <Text style={{ fontSize: 11, color: '#64748b' }}>Stored securely in private storage</Text>
                   </View>
                 </View>
               ) : null}
