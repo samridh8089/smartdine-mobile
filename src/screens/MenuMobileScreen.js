@@ -14,6 +14,19 @@ import { fetchWithAuth } from '../lib/apiClient';
 import { CONFIG } from '../shared/config';
 import { COLORS, FONTS, RADIUS, SHADOWS, formatCurrency } from '../lib/theme';
 
+function resolveMobileDishImageUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  const lower = trimmed.toLowerCase();
+  if (!trimmed || lower.includes('dish-placeholder.svg') || lower === 'null' || lower === 'undefined') {
+    return null;
+  }
+  if (trimmed.startsWith('/')) {
+    return `${CONFIG.API_BASE_URL}${trimmed}`;
+  }
+  return trimmed;
+}
+
 export default function MenuMobileScreen({ route, navigation }) {
   const profile = route?.params?.profile ?? {};
   const [restaurantId, setRestaurantId] = useState(
@@ -1066,13 +1079,17 @@ export default function MenuMobileScreen({ route, navigation }) {
       >
         <View style={styles.itemCardContent}>
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            {!!item.image_url && !String(item.image_url).toLowerCase().includes('dish-placeholder.svg') && !failedImageIds[item.id] && (
-              <Image
-                source={{ uri: item.image_url }}
-                style={styles.dishListThumb}
-                onError={() => setFailedImageIds(prev => (prev[item.id] ? prev : { ...prev, [item.id]: true }))}
-              />
-            )}
+            {(() => {
+              const resolvedThumb = resolveMobileDishImageUrl(item.image_url);
+              if (!resolvedThumb || failedImageIds[item.id]) return null;
+              return (
+                <Image
+                  source={{ uri: resolvedThumb }}
+                  style={styles.dishListThumb}
+                  onError={() => setFailedImageIds(prev => (prev[item.id] ? prev : { ...prev, [item.id]: true }))}
+                />
+              );
+            })()}
             <View style={{ flex: 1 }}>
               {/* Veg / Non-Veg Icon & Title */}
               <View style={styles.itemHeaderRow}>
@@ -1423,13 +1440,17 @@ export default function MenuMobileScreen({ route, navigation }) {
                 </View>
 
                 <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
-                  {!!selectedItem.image_url && !String(selectedItem.image_url).toLowerCase().includes('dish-placeholder.svg') && !failedImageIds[selectedItem.id] && (
-                    <Image
-                      source={{ uri: selectedItem.image_url }}
-                      style={styles.dishModalDetailImage}
-                      onError={() => setFailedImageIds(prev => (prev[selectedItem.id] ? prev : { ...prev, [selectedItem.id]: true }))}
-                    />
-                  )}
+                  {(() => {
+                    const resolvedDetailImg = resolveMobileDishImageUrl(selectedItem.image_url);
+                    if (!resolvedDetailImg || failedImageIds[selectedItem.id]) return null;
+                    return (
+                      <Image
+                        source={{ uri: resolvedDetailImg }}
+                        style={styles.dishModalDetailImage}
+                        onError={() => setFailedImageIds(prev => (prev[selectedItem.id] ? prev : { ...prev, [selectedItem.id]: true }))}
+                      />
+                    );
+                  })()}
 
                   {/* Category & Availability Banner */}
                   <View style={styles.modalMetaRow}>
