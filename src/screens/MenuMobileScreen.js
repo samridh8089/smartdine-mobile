@@ -14,17 +14,40 @@ import { fetchWithAuth } from '../lib/apiClient';
 import { CONFIG } from '../shared/config';
 import { COLORS, FONTS, RADIUS, SHADOWS, formatCurrency } from '../lib/theme';
 
+const MOBILE_IMAGE_STATUS_CACHE = new Map();
+
 function resolveMobileDishImageUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
   const trimmed = rawUrl.trim();
   const lower = trimmed.toLowerCase();
-  if (!trimmed || lower.includes('dish-placeholder.svg') || lower === 'null' || lower === 'undefined') {
+  if (
+    !trimmed ||
+    lower.includes('dish-placeholder.svg') ||
+    lower === 'null' ||
+    lower === 'undefined' ||
+    lower === '[object object]'
+  ) {
     return null;
   }
   if (trimmed.startsWith('/')) {
     return `${CONFIG.API_BASE_URL}${trimmed}`;
   }
-  return trimmed;
+  if (
+    lower.startsWith('http://') ||
+    lower.startsWith('https://') ||
+    lower.startsWith('data:image/') ||
+    lower.startsWith('file://') ||
+    lower.startsWith('content://')
+  ) {
+    return trimmed;
+  }
+  return null;
+}
+
+function isDirectMobileImageUri(uri) {
+  if (!uri) return false;
+  const lower = uri.toLowerCase();
+  return lower.startsWith('data:image/') || lower.startsWith('file://') || lower.startsWith('content://');
 }
 
 export default function MenuMobileScreen({ route, navigation }) {
@@ -42,6 +65,8 @@ export default function MenuMobileScreen({ route, navigation }) {
   const [selectedItem, setSelectedItem] = useState(null);
   const [updatingItemId, setUpdatingItemId] = useState(null);
   const [failedImageIds, setFailedImageIds] = useState({});
+  const [verifiedImageUrls, setVerifiedImageUrls] = useState({});
+  const [failedPreviewUri, setFailedPreviewUri] = useState(null);
   const [recipeStockMap, setRecipeStockMap] = useState({});
 
   // Add / Edit Item Modal States
@@ -74,6 +99,70 @@ export default function MenuMobileScreen({ route, navigation }) {
   const [editDishModalVisible, setEditDishModalVisible] = useState(false);
   const [dishEditForm, setDishEditForm] = useState({ name: '', price: '', category_name: '', description: '', is_veg: true });
   const [isProvisioningModalVisible, setIsProvisioningModalVisible] = useState(false);
+
+  const verifiedUrlsSignature = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    const addCandidate = (raw) => {
+      const resolved = resolveMobileDishImageUrl(raw);
+      if (!resolved || isDirectMobileImageUri(resolved) || seen.has(resolved)) return;
+      seen.add(resolved);
+      list.push(resolved);
+    };
+    for (const item of menuItems) addCandidate(item?.image_url);
+    if (selectedItem?.image_url) addCandidate(selectedItem.image_url);
+    if (formImageUrl) addCandidate(formImageUrl);
+    return list.join('\n');
+  }, [menuItems, selectedItem?.image_url, formImageUrl]);
+
+  useEffect(() => {
+    setFailedPreviewUri(null);
+  }, [formImageBase64, formImageUrl]);
+
+  useEffect(() => {
+    if (!verifiedUrlsSignature) return;
+    let cancelled = false;
+    const timers = [];
+    const urls = verifiedUrlsSignature.split('\n').filter(Boolean);
+    const immediateVerified = {};
+
+    for (const uri of urls) {
+      const cached = MOBILE_IMAGE_STATUS_CACHE.get(uri);
+      if (cached === 'loaded') {
+        immediateVerified[uri] = true;
+        continue;
+      }
+      if (cached === 'failed') continue;
+
+      let settled = false;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        MOBILE_IMAGE_STATUS_CACHE.set(uri, ok ? 'loaded' : 'failed');
+        if (cancelled || !ok) return;
+        setVerifiedImageUrls((prev) => (prev[uri] ? prev : { ...prev, [uri]: true }));
+      };
+
+      const timer = setTimeout(() => finish(false), 6000);
+      timers.push(timer);
+
+      Image.getSize(
+        uri,
+        (w, h) => finish(Number(w) > 0 && Number(h) > 0),
+        () => finish(false)
+      );
+    }
+
+    if (Object.keys(immediateVerified).length > 0) {
+      setVerifiedImageUrls((prev) => ({ ...prev, ...immediateVerified }));
+    }
+
+    return () => {
+      cancelled = true;
+      for (const t of timers) clearTimeout(t);
+    };
+  }, [verifiedUrlsSignature]);
 
   // Dish Reviews & Negative Feedback Moderation States
   const [dishReviews, setDishReviews] = useState([]);
@@ -1081,11 +1170,18 @@ export default function MenuMobileScreen({ route, navigation }) {
           <View style={{ flexDirection: 'row', gap: 10 }}>
             {(() => {
               const resolvedThumb = resolveMobileDishImageUrl(item.image_url);
-              if (!resolvedThumb || failedImageIds[item.id]) return null;
+              const isVerified = resolvedThumb && (isDirectMobileImageUri(resolvedThumb) || verifiedImageUrls[resolvedThumb]);
+              if (!isVerified || failedImageIds[item.id]) return null;
               return (
                 <Image
                   source={{ uri: resolvedThumb }}
                   style={styles.dishListThumb}
+                  onLoad={(e) => {
+                    const w = e?.nativeEvent?.source?.width;
+                    if (w === 0) {
+                      setFailedImageIds(prev => (prev[item.id] ? prev : { ...prev, [item.id]: true }));
+                    }
+                  }}
                   onError={() => setFailedImageIds(prev => (prev[item.id] ? prev : { ...prev, [item.id]: true }))}
                 />
               );
@@ -1442,11 +1538,19 @@ export default function MenuMobileScreen({ route, navigation }) {
                 <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
                   {(() => {
                     const resolvedDetailImg = resolveMobileDishImageUrl(selectedItem.image_url);
-                    if (!resolvedDetailImg || failedImageIds[selectedItem.id]) return null;
+                    const isVerified =
+                      resolvedDetailImg && (isDirectMobileImageUri(resolvedDetailImg) || verifiedImageUrls[resolvedDetailImg]);
+                    if (!isVerified || failedImageIds[selectedItem.id]) return null;
                     return (
                       <Image
                         source={{ uri: resolvedDetailImg }}
                         style={styles.dishModalDetailImage}
+                        onLoad={(e) => {
+                          const w = e?.nativeEvent?.source?.width;
+                          if (w === 0) {
+                            setFailedImageIds(prev => (prev[selectedItem.id] ? prev : { ...prev, [selectedItem.id]: true }));
+                          }
+                        }}
                         onError={() => setFailedImageIds(prev => (prev[selectedItem.id] ? prev : { ...prev, [selectedItem.id]: true }))}
                       />
                     );
@@ -1701,9 +1805,19 @@ export default function MenuMobileScreen({ route, navigation }) {
 
               {/* Dish Image Section with Camera + Upload Gallery + Remove */}
               <Text style={styles.inputLabel}>Dish Image (Optional)</Text>
-              {formImageBase64 || formImageUrl ? (
+              {(() => {
+                const previewUri = resolveMobileDishImageUrl(formImageBase64 || formImageUrl);
+                const canRenderPreview =
+                  Boolean(previewUri) &&
+                  failedPreviewUri !== previewUri &&
+                  (isDirectMobileImageUri(previewUri) || Boolean(verifiedImageUrls[previewUri]));
+                return canRenderPreview ? (
                 <View style={styles.dishImagePreviewCard}>
-                  <Image source={{ uri: formImageBase64 || formImageUrl }} style={styles.dishImagePreview} />
+                  <Image
+                    source={{ uri: previewUri }}
+                    style={styles.dishImagePreview}
+                    onError={() => setFailedPreviewUri(previewUri)}
+                  />
                   <View style={styles.dishImageButtonsRow}>
                     <TouchableOpacity style={styles.imageActionBtn} onPress={handlePickDishImageCamera}>
                       <Ionicons name="camera-outline" size={14} color="#2563eb" />
@@ -1733,7 +1847,8 @@ export default function MenuMobileScreen({ route, navigation }) {
                     </TouchableOpacity>
                   </View>
                 </View>
-              )}
+              );
+              })()}
 
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <View style={{ flex: 1 }}>
@@ -2639,8 +2754,8 @@ const styles = StyleSheet.create({
   itemCard: { backgroundColor: '#ffffff', borderRadius: 14, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: '#f1f5f9', elevation: 1 },
   itemCardDisabled: { opacity: 0.65, backgroundColor: '#f8fafc' },
   itemCardContent: {},
-  dishListThumb: { width: 56, height: 56, borderRadius: 10, backgroundColor: '#f1f5f9' },
-  dishModalDetailImage: { width: '100%', height: 160, borderRadius: 12, marginBottom: 12, backgroundColor: '#f1f5f9' },
+  dishListThumb: { width: 56, height: 56, borderRadius: 10, backgroundColor: 'transparent' },
+  dishModalDetailImage: { width: '100%', height: 160, borderRadius: 12, marginBottom: 12, backgroundColor: 'transparent' },
   itemHeaderRow: { flexDirection: 'row', alignItems: 'center' },
   vegBadge: { width: 14, height: 14, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', borderRadius: 2 },
   vegBorder: { borderColor: '#16a34a' },
