@@ -1167,25 +1167,7 @@ export default function MenuMobileScreen({ route, navigation }) {
         activeOpacity={0.7}
       >
         <View style={styles.itemCardContent}>
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            {(() => {
-              const resolvedThumb = resolveMobileDishImageUrl(item.image_url);
-              const isVerified = resolvedThumb && (isDirectMobileImageUri(resolvedThumb) || verifiedImageUrls[resolvedThumb]);
-              if (!isVerified || failedImageIds[item.id]) return null;
-              return (
-                <Image
-                  source={{ uri: resolvedThumb }}
-                  style={styles.dishListThumb}
-                  onLoad={(e) => {
-                    const w = e?.nativeEvent?.source?.width;
-                    if (w === 0) {
-                      setFailedImageIds(prev => (prev[item.id] ? prev : { ...prev, [item.id]: true }));
-                    }
-                  }}
-                  onError={() => setFailedImageIds(prev => (prev[item.id] ? prev : { ...prev, [item.id]: true }))}
-                />
-              );
-            })()}
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
             <View style={{ flex: 1 }}>
               {/* Veg / Non-Veg Icon & Title */}
               <View style={styles.itemHeaderRow}>
@@ -1253,80 +1235,99 @@ export default function MenuMobileScreen({ route, navigation }) {
                   {item.description}
                 </Text>
               )}
+            </View>
 
-              {/* Latest Customer Written Review Preview */}
-              {featuredReview && (
-                <TouchableOpacity
-                  activeOpacity={0.75}
-                  onPress={() => {
-                    setSelectedReviewItem(item);
-                    setReviewFilter('all');
-                    setReviewsModalVisible(true);
+            {(() => {
+              const resolvedThumb = resolveMobileDishImageUrl(item.image_url);
+              const isVerified = resolvedThumb && (isDirectMobileImageUri(resolvedThumb) || verifiedImageUrls[resolvedThumb]);
+              if (!isVerified || failedImageIds[item.id]) return null;
+              return (
+                <Image
+                  source={{ uri: resolvedThumb }}
+                  style={styles.dishListThumb}
+                  onLoad={(e) => {
+                    const w = e?.nativeEvent?.source?.width;
+                    if (w === 0) {
+                      setFailedImageIds(prev => (prev[item.id] ? prev : { ...prev, [item.id]: true }));
+                    }
                   }}
-                  style={{
-                    borderLeftWidth: 2,
-                    borderLeftColor: quoteBorderColor,
-                    paddingLeft: 8,
-                    marginTop: 7,
-                  }}
-                >
-                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
-                      {[1, 2, 3, 4, 5].map((s) => (
-                        <Ionicons
-                          key={s}
-                          name="star"
-                          size={10}
-                          color={s <= Number(featuredReview.rating || 0) ? '#f59e0b' : '#cbd5e1'}
-                        />
-                      ))}
-                      <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#0f172a', marginLeft: 4 }} numberOfLines={1}>
-                        {featuredReview.customer_name || 'Guest'}
-                      </Text>
-                    </View>
-                    <Text style={{ fontSize: 10, fontWeight: '600', color: '#64748b' }}>
-                      {revStat.totalCount > 1 ? `All ${revStat.totalCount} ›` : 'View ›'}
-                    </Text>
-                  </View>
-                  <Text style={{ fontSize: 11, color: '#475569', marginTop: 2, lineHeight: 15 }} numberOfLines={2}>
-                    {featuredReview.comment
-                      ? `“${featuredReview.comment}”`
-                      : `Rated ${featuredReview.rating}/5 without written review`}
+                  onError={() => setFailedImageIds(prev => (prev[item.id] ? prev : { ...prev, [item.id]: true }))}
+                />
+              );
+            })()}
+          </View>
+
+          {/* Latest Customer Written Review Preview */}
+          {featuredReview && (
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => {
+                setSelectedReviewItem(item);
+                setReviewFilter('all');
+                setReviewsModalVisible(true);
+              }}
+              style={{
+                borderLeftWidth: 2,
+                borderLeftColor: quoteBorderColor,
+                paddingLeft: 8,
+                marginTop: 8,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                  {[1, 2, 3, 4, 5].map((s) => (
+                    <Ionicons
+                      key={s}
+                      name="star"
+                      size={10}
+                      color={s <= Number(featuredReview.rating || 0) ? '#f59e0b' : '#cbd5e1'}
+                    />
+                  ))}
+                  <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#0f172a', marginLeft: 4 }} numberOfLines={1}>
+                    {featuredReview.customer_name || 'Guest'}
                   </Text>
-                </TouchableOpacity>
-              )}
-
-              {/* Price & compact inline metadata */}
-              <View style={styles.itemFooterRow}>
-                <Text style={[styles.itemPrice, !item.is_available && styles.textDisabled]}>
-                  {formatCurrency(item.price)}
-                </Text>
-
-                {(variants.length > 0 || (item.is_veg !== false && dMeta.is_jain) || (dMeta.spice_level && dMeta.spice_level !== 'none') || addonsCount > 0) && (
-                  <Text style={{ fontSize: 11, fontWeight: '600', color: '#64748b' }} numberOfLines={1}>
-                    {[
-                      variants.length > 0 ? `${variants.length} Variants` : null,
-                      item.is_veg !== false && dMeta.is_jain ? 'Jain' : null,
-                      dMeta.spice_level && dMeta.spice_level !== 'none'
-                        ? dMeta.spice_level.charAt(0).toUpperCase() + dMeta.spice_level.slice(1)
-                        : null,
-                      addonsCount > 0 ? `+${addonsCount} Add-ons` : null,
-                    ].filter(Boolean).join(' · ')}
-                  </Text>
-                )}
-
-                <Text style={{
-                  fontSize: 11,
-                  fontWeight: '700',
-                  color: !effectivelyUnavailable ? '#15803d' : '#dc2626',
-                  marginLeft: 'auto',
-                }}>
-                  {isRecipeOut
-                    ? 'Stock 0 (Hidden)'
-                    : (item.is_available !== false ? 'In Stock' : 'Hidden')}
+                </View>
+                <Text style={{ fontSize: 10, fontWeight: '600', color: '#64748b' }}>
+                  {revStat.totalCount > 1 ? `All ${revStat.totalCount} ›` : 'View ›'}
                 </Text>
               </View>
-            </View>
+              <Text style={{ fontSize: 11, color: '#475569', marginTop: 2, lineHeight: 15 }} numberOfLines={2}>
+                {featuredReview.comment
+                  ? `“${featuredReview.comment}”`
+                  : `Rated ${featuredReview.rating}/5 without written review`}
+              </Text>
+            </TouchableOpacity>
+          )}
+
+          {/* Price & compact inline metadata */}
+          <View style={styles.itemFooterRow}>
+            <Text style={[styles.itemPrice, !item.is_available && styles.textDisabled]}>
+              {formatCurrency(item.price)}
+            </Text>
+
+            {(variants.length > 0 || (item.is_veg !== false && dMeta.is_jain) || (dMeta.spice_level && dMeta.spice_level !== 'none') || addonsCount > 0) && (
+              <Text style={{ fontSize: 11, fontWeight: '600', color: '#64748b' }} numberOfLines={1}>
+                {[
+                  variants.length > 0 ? `${variants.length} Variants` : null,
+                  item.is_veg !== false && dMeta.is_jain ? 'Jain' : null,
+                  dMeta.spice_level && dMeta.spice_level !== 'none'
+                    ? dMeta.spice_level.charAt(0).toUpperCase() + dMeta.spice_level.slice(1)
+                    : null,
+                  addonsCount > 0 ? `+${addonsCount} Add-ons` : null,
+                ].filter(Boolean).join(' · ')}
+              </Text>
+            )}
+
+            <Text style={{
+              fontSize: 11,
+              fontWeight: '700',
+              color: !effectivelyUnavailable ? '#15803d' : '#dc2626',
+              marginLeft: 'auto',
+            }}>
+              {isRecipeOut
+                ? 'Stock 0 (Hidden)'
+                : (item.is_available !== false ? 'In Stock' : 'Hidden')}
+            </Text>
           </View>
         </View>
       </TouchableOpacity>
@@ -2740,21 +2741,21 @@ const styles = StyleSheet.create({
   },
   searchInput: { flex: 1, fontSize: 13, color: '#0f172a' },
   categoriesContainer: { backgroundColor: '#ffffff', paddingBottom: 8 },
-  categoriesScroll: { paddingHorizontal: 16, gap: 6 },
-  categoryChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, backgroundColor: '#f1f5f9' },
-  categoryChipActive: { backgroundColor: COLORS.primaryLight },
-  categoryChipText: { fontSize: 12, fontWeight: '600', color: '#64748b' },
-  categoryChipTextActive: { color: COLORS.primary, fontWeight: '700' },
-  listContent: { padding: 16, paddingBottom: 60 },
+  categoriesScroll: { paddingHorizontal: 16, gap: 8 },
+  categoryChip: { paddingHorizontal: 13, paddingVertical: 6.5, borderRadius: 20, backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#e2e8f0' },
+  categoryChipActive: { backgroundColor: '#ecfdf5', borderColor: '#059669' },
+  categoryChipText: { fontSize: 12, fontWeight: '600', color: '#475569' },
+  categoryChipTextActive: { color: '#047857', fontWeight: '700' },
+  listContent: { padding: 14, paddingBottom: 60 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
   loadingText: { marginTop: 12, fontSize: 13, color: '#64748b' },
   emptyState: { alignItems: 'center', justifyContent: 'center', paddingVertical: 40 },
   emptyTitle: { fontSize: 16, fontWeight: '700', color: '#0f172a', marginTop: 12 },
   emptySub: { fontSize: 12, color: '#64748b', textAlign: 'center', marginTop: 4 },
-  itemCard: { backgroundColor: '#ffffff', borderRadius: 14, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: '#f1f5f9', elevation: 1 },
+  itemCard: { backgroundColor: '#ffffff', borderRadius: 16, padding: 13, marginBottom: 10, borderWidth: 1, borderColor: '#e2e8f0', shadowColor: '#0f172a', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 3, elevation: 1 },
   itemCardDisabled: { opacity: 0.65, backgroundColor: '#f8fafc' },
   itemCardContent: {},
-  dishListThumb: { width: 56, height: 56, borderRadius: 10, backgroundColor: 'transparent' },
+  dishListThumb: { width: 72, height: 72, borderRadius: 14, backgroundColor: 'transparent', borderWidth: 1, borderColor: '#f1f5f9' },
   dishModalDetailImage: { width: '100%', height: 160, borderRadius: 12, marginBottom: 12, backgroundColor: 'transparent' },
   itemHeaderRow: { flexDirection: 'row', alignItems: 'center' },
   vegBadge: { width: 14, height: 14, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', borderRadius: 2 },
@@ -2767,8 +2768,8 @@ const styles = StyleSheet.create({
   itemCategoryBadge: { fontSize: 11, color: '#64748b', marginTop: 1 },
   textDisabled: { color: '#94a3b8', textDecorationLine: 'line-through' },
   toggleWrap: { marginLeft: 8 },
-  itemDesc: { fontSize: 12, color: '#64748b', marginTop: 6, lineHeight: 17 },
-  itemFooterRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#f1f5f9' },
+  itemDesc: { fontSize: 12, color: '#64748b', marginTop: 5, lineHeight: 17 },
+  itemFooterRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 9, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#f1f5f9' },
   itemPrice: { fontSize: 15, fontWeight: '700', color: '#0f172a' },
   variantTag: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#ecfdf5', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
   variantTagText: { fontSize: 10, fontWeight: '700', color: '#059669' },
