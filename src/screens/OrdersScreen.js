@@ -1,4 +1,4 @@
-import { getFormattedOrderId, getAuthoritativeOrderTotal, mergeOptimisticOrders, getOrderDiscountDetails, MOBILE_STATUS_RANK, shouldSkipDirectStatusFallback, formatCustomerRequestDisplay } from '../lib/orderUtils';
+import { getFormattedOrderId, getAuthoritativeOrderTotal, mergeOptimisticOrders, getOrderDiscountDetails, MOBILE_STATUS_RANK, shouldSkipDirectStatusFallback, formatCustomerRequestDisplay, isRazorpayPaidOrder, willAutoCompleteOnServe } from '../lib/orderUtils';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
@@ -54,6 +54,12 @@ export default function OrdersScreen({ route }) {
   const [paymentTargetOrder, setPaymentTargetOrder] = useState(null);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState(null); // 'Cash' | 'UPI' | 'Card'
   const [paymentProcessing, setPaymentProcessing] = useState(false);
+  const [showRefundModal, setShowRefundModal] = useState(false);
+  const [refundAmountInput, setRefundAmountInput] = useState('');
+  const [refundMethodChoice, setRefundMethodChoice] = useState('original');
+  const [refundReasonChoice, setRefundReasonChoice] = useState('Customer Dispute / Food Rejected');
+  const [refundProcessing, setRefundProcessing] = useState(false);
+  const [reconcilingRazorpayId, setReconcilingRazorpayId] = useState(null);
   const [dishReviews, setDishReviews] = useState([]);
 
   // ─── 2. useRef Declarations ───────────────────────────────────────────
@@ -69,6 +75,7 @@ export default function OrdersScreen({ route }) {
   const knownOrderIdsRef = useRef(new Set());
   const inFlightOrderActionsRef = useRef(new Set());
   const loadSeqRef = useRef(0);
+  const checkedAutoHealIdsRef = useRef(new Set());
   const ordersRef = useRef(orders);
   ordersRef.current = orders;
 
@@ -387,6 +394,35 @@ export default function OrdersScreen({ route }) {
     };
   }, [restaurantId, loadOrders, scheduleLoadOrders, loadCalls, loadReviews]);
 
+  // Auto-heal stuck Served + Paid non-delivery orders on Mobile selection
+  useEffect(() => {
+    const ordId = selectedOrder?.id;
+    const isPaid = selectedOrder?.payment_status === 'paid' || selectedOrder?.payment_status === 'completed';
+    const orderType = String(selectedOrder?.order_type || 'dine_in').toLowerCase();
+    const notes = `${String(selectedOrder?.takeaway_notes || '')} ${String(selectedOrder?.special_instructions || '')}`;
+    const isDelivery = orderType === 'delivery' || notes.includes('[DELIVERY]');
+    if (!ordId || !restaurantId || selectedOrder?.status !== 'served' || !isPaid || isDelivery || checkedAutoHealIdsRef.current.has(ordId)) {
+      return;
+    }
+    checkedAutoHealIdsRef.current.add(ordId);
+    let active = true;
+    fetchWithAuth('/api/staff/reconcile-razorpay', {
+      method: 'POST',
+      body: JSON.stringify({ orderId: ordId, restaurantId, forceCheck: false }),
+    })
+      .then(res => (res.ok ? res.json().catch(() => null) : null))
+      .then(json => {
+        if ((json?.autoCompleted || json?.reconciled) && json?.order && active) {
+          setOrders(prev => prev.map(o => (o.id === ordId ? { ...o, ...json.order } : o)));
+          setSelectedOrder(prev => (prev?.id === ordId ? { ...prev, ...json.order } : prev));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [selectedOrder?.id, selectedOrder?.status, selectedOrder?.payment_status, restaurantId]);
+
   const promptCollectPayment = (order) => {
     setPaymentTargetOrder(order);
     setSelectedPaymentMethod(null);
@@ -506,24 +542,28 @@ export default function OrdersScreen({ route }) {
 
     inFlightOrderActionsRef.current.add(orderId);
     // 1. Instant Optimistic UI Update (0ms perceived latency for staff / owner)
+    const optimisticTargetStatus =
+      newStatus === 'served' && willAutoCompleteOnServe(currentOrder)
+        ? 'completed'
+        : newStatus;
     optimisticOrderUpdates.current.set(orderId, {
-      status: newStatus,
+      status: optimisticTargetStatus,
       timestamp: Date.now()
     });
 
     if (selectedOrder?.id === orderId) {
       setSelectedOrder(prev => prev ? {
         ...prev,
-        status: newStatus,
-        order_batches: (prev.order_batches || []).map(b => b.status === 'cancelled' ? b : { ...b, status: newStatus }),
-        batches: (prev.batches || []).map(b => b.status === 'cancelled' ? b : { ...b, status: newStatus }),
+        status: optimisticTargetStatus,
+        order_batches: (prev.order_batches || []).map(b => b.status === 'cancelled' ? b : { ...b, status: optimisticTargetStatus }),
+        batches: (prev.batches || []).map(b => b.status === 'cancelled' ? b : { ...b, status: optimisticTargetStatus }),
       } : null);
     }
     setOrders(prev => prev.map(o => o.id === orderId ? {
       ...o,
-      status: newStatus,
-      order_batches: (o.order_batches || []).map(b => b.status === 'cancelled' ? b : { ...b, status: newStatus }),
-      batches: (o.batches || []).map(b => b.status === 'cancelled' ? b : { ...b, status: newStatus }),
+      status: optimisticTargetStatus,
+      order_batches: (o.order_batches || []).map(b => b.status === 'cancelled' ? b : { ...b, status: optimisticTargetStatus }),
+      batches: (o.batches || []).map(b => b.status === 'cancelled' ? b : { ...b, status: optimisticTargetStatus }),
     } : o));
 
     // 2. Background worker to sync authoritative backend & database
@@ -642,6 +682,77 @@ export default function OrdersScreen({ route }) {
       Alert.alert('Error', e.message || 'Could not cancel order');
     } finally {
       setActionLoading(false);
+    }
+  };
+
+  const handleMobileRefund = async () => {
+    if (!selectedOrder || refundProcessing) return;
+    const amt = parseFloat(refundAmountInput);
+    const maxAmt = getAuthoritativeOrderTotal(selectedOrder);
+    if (!Number.isFinite(amt) || amt <= 0 || amt > maxAmt) {
+      Alert.alert('Invalid Amount', `Please enter a valid refund amount up to ${formatCurrency(maxAmt)}.`);
+      return;
+    }
+    setRefundProcessing(true);
+    try {
+      const res = await fetchWithAuth('/api/staff/refund', {
+        method: 'POST',
+        body: JSON.stringify({
+          orderId: selectedOrder.id,
+          restaurantId: restaurantId || selectedOrder.restaurant_id,
+          refundAmount: amt,
+          refundMethod: refundMethodChoice,
+          reason: refundReasonChoice,
+          idempotencyKey: `ref_mob_${selectedOrder.id}_${Date.now()}`,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error || 'Failed to process refund');
+      }
+      const gwRef = json?.data?.gateway_refund?.refundId || json?.data?.external_reference || '';
+      const newPayStatus = json?.data?.new_payment_status || (amt < maxAmt ? 'partially_refunded' : 'refunded');
+      setOrders(prev => prev.map(o => o.id === selectedOrder.id ? { ...o, payment_status: newPayStatus } : o));
+      setSelectedOrder(prev => prev?.id === selectedOrder.id ? { ...prev, payment_status: newPayStatus } : prev);
+      setShowRefundModal(false);
+      Alert.alert(
+        'Refund Processed',
+        gwRef
+          ? `Razorpay auto-refund (${gwRef}) of ${formatCurrency(amt)} initiated.`
+          : `Refund of ${formatCurrency(amt)} recorded.`
+      );
+      scheduleLoadOrders();
+    } catch (err) {
+      Alert.alert('Refund Failed', err?.message || 'Could not issue refund');
+    } finally {
+      setRefundProcessing(false);
+    }
+  };
+
+  const handleSyncRazorpayPayment = async (order) => {
+    if (!order?.id || reconcilingRazorpayId) return;
+    setReconcilingRazorpayId(order.id);
+    try {
+      const res = await fetchWithAuth('/api/staff/reconcile-razorpay', {
+        method: 'POST',
+        body: JSON.stringify({ orderId: order.id, restaurantId, forceCheck: true }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error || 'Could not check Razorpay status');
+      }
+      if ((json?.reconciled || json?.alreadyPaid) && json?.order) {
+        setOrders(prev => prev.map(o => (o.id === order.id ? { ...o, ...json.order } : o)));
+        setSelectedOrder(prev => (prev?.id === order.id ? { ...prev, ...json.order } : prev));
+        Alert.alert('Payment Verified', `Razorpay payment verified${json?.paymentId ? ` (${json.paymentId})` : ''}.`);
+        scheduleLoadOrders();
+      } else {
+        Alert.alert('Payment Pending', 'No captured Razorpay payment found yet for this order.');
+      }
+    } catch (err) {
+      Alert.alert('Sync Failed', err?.message || 'Unable to verify Razorpay payment.');
+    } finally {
+      setReconcilingRazorpayId(null);
     }
   };
 
@@ -822,6 +933,12 @@ export default function OrdersScreen({ route }) {
   const getActionButtons = (order) => {
     if (!order) return null;
     const s = order.status;
+    const orderTypeLower = String(order.order_type || 'dine_in').toLowerCase().trim();
+    const notesStr = `${String(order.takeaway_notes || '')} ${String(order.special_instructions || '')}`;
+    const isDeliveryOrderItem =
+      orderTypeLower === 'delivery' ||
+      String(order.table_name || '').toLowerCase().includes('delivery') ||
+      notesStr.includes('[DELIVERY]');
 
     return (
       <View style={styles.actionRow}>
@@ -865,11 +982,24 @@ export default function OrdersScreen({ route }) {
             onPress={() => updateOrderStatus(order.id, 'served')}
           >
             <Ionicons name="checkmark-done-outline" size={18} color="#fff" style={{ marginRight: 6 }} />
-            <Text style={styles.btnText}>Mark Served</Text>
+            <Text style={styles.btnText}>
+              {isDeliveryOrderItem ? 'Hand Over to Rider' : willAutoCompleteOnServe(order) ? 'Serve & Auto-Complete' : 'Mark Served'}
+            </Text>
           </TouchableOpacity>
         )}
 
-        {['served', 'ready'].includes(s) && ['owner', 'manager', 'cashier'].includes(role) && (
+        {s === 'served' && order.payment_status === 'paid' && isDeliveryOrderItem && ['owner', 'manager', 'cashier'].includes(role) && (
+          <TouchableOpacity
+            style={[styles.btn, { backgroundColor: '#059669' }]}
+            disabled={actionLoading}
+            onPress={() => updateOrderStatus(order.id, 'completed')}
+          >
+            <Ionicons name="checkmark-done-circle-outline" size={18} color="#fff" style={{ marginRight: 6 }} />
+            <Text style={styles.btnText}>Complete Order</Text>
+          </TouchableOpacity>
+        )}
+
+        {['served', 'ready'].includes(s) && order.payment_status !== 'paid' && ['owner', 'manager', 'cashier'].includes(role) && (
           <TouchableOpacity
             style={[styles.btn, { backgroundColor: COLORS.primary }]}
             disabled={actionLoading}
@@ -877,6 +1007,36 @@ export default function OrdersScreen({ route }) {
           >
             <Ionicons name="cash-outline" size={18} color="#fff" style={{ marginRight: 6 }} />
             <Text style={styles.btnText}>Collect Payment</Text>
+          </TouchableOpacity>
+        )}
+
+        {order.payment_status !== 'paid' && s !== 'cancelled' && Number(getAuthoritativeOrderTotal(order)) >= 1 && ['owner', 'manager', 'cashier', 'waiter'].includes(role) && (
+          <TouchableOpacity
+            style={[styles.btn, { backgroundColor: '#059669', marginTop: 8 }]}
+            disabled={actionLoading || reconcilingRazorpayId === order.id}
+            onPress={() => handleSyncRazorpayPayment(order)}
+          >
+            <Ionicons name="refresh-outline" size={18} color="#fff" style={{ marginRight: 6 }} />
+            <Text style={styles.btnText}>
+              {reconcilingRazorpayId === order.id ? 'Checking Razorpay...' : 'Sync Razorpay Status'}
+            </Text>
+          </TouchableOpacity>
+        )}
+
+        {['owner', 'manager'].includes(role) && (order.payment_status === 'paid' || order.payment_status === 'partially_refunded') && (
+          <TouchableOpacity
+            style={[styles.btn, { backgroundColor: '#e11d48', marginTop: 8 }]}
+            disabled={actionLoading || refundProcessing}
+            onPress={() => {
+              const total = getAuthoritativeOrderTotal(order);
+              setRefundAmountInput(String(total));
+              setRefundMethodChoice(isRazorpayPaidOrder(order) ? 'original' : (order.payment_method === 'cash' ? 'cash' : 'upi'));
+              setRefundReasonChoice('Customer Dispute / Food Rejected');
+              setShowRefundModal(true);
+            }}
+          >
+            <Ionicons name="return-down-back-outline" size={18} color="#fff" style={{ marginRight: 6 }} />
+            <Text style={styles.btnText}>{isRazorpayPaidOrder(order) ? 'Issue Razorpay Refund' : 'Issue Refund'}</Text>
           </TouchableOpacity>
         )}
 
@@ -1256,6 +1416,7 @@ export default function OrdersScreen({ route }) {
                     const cleaned = val
                       .replace(/^\[Batch #\d+\]:\s*/gi, '')
                       .replace(/\[CANCELLED\].*/gi, '')
+                      .replace(/\[REFUND RECORDED:[^\]]*\]/gi, '')
                       .replace(/PROMO OFFER:.*/gi, '')
                       .replace(/\[FREE REWARD:[^\]]*\]/gi, '')
                       .replace(/\[GAME REWARD:[^\]]*\]/gi, '')
@@ -1266,7 +1427,7 @@ export default function OrdersScreen({ route }) {
                       .replace(/CASH_COLLECTED_BY:\s*[^|\[]+/gi, '')
                       .replace(/CASH_HANDED_OVER[^|]*/gi, '')
                       .replace(/PAYMENT(?:_METHOD)?:\s*[^|]+/gi, '')
-                      .replace(/(?:CUSTOMER|PHONE|ADDRESS|ARRIVAL):\s*[^|]+/gi, '')
+                      .replace(/(?:CUSTOMER|PHONE|ADDRESS|ARRIVAL|GPS|DELIVERY_FEE|COURIER_FEE|DISTANCE_KM|DISTANCE_SRC|DISPATCH_STATUS|RIDER|RIDER_PHONE|RIDER_ID|DEPARTED_AT):\s*[^|]+/gi, '')
                       .replace(/(?:NOTES?):\s*/gi, '')
                       .replace(/^[|\s]+|[|\s]+$/g, '')
                       .trim();
@@ -1428,20 +1589,35 @@ export default function OrdersScreen({ route }) {
                 <Text style={styles.totalValue}>{formatCurrency(getAuthoritativeOrderTotal(selectedOrder))}</Text>
               </View>
 
-              <View style={[styles.paymentBadgeRow, { flexDirection: 'row', alignItems: 'center' }]}>
-                <Ionicons
-                  name={selectedOrder.payment_status === 'paid' ? 'checkmark-circle' : 'time-outline'}
-                  size={16}
-                  color={selectedOrder.payment_status === 'paid' ? '#16a34a' : '#d97706'}
-                  style={{ marginRight: 6 }}
-                />
-                <Text style={{
-                  fontSize: 13,
-                  fontWeight: '700',
-                  color: selectedOrder.payment_status === 'paid' ? '#15803d' : '#b45309'
-                }}>
-                  {selectedOrder.payment_status === 'paid' ? 'Payment Verified' : 'Payment Pending'}
-                </Text>
+              <View style={[styles.paymentBadgeRow, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Ionicons
+                    name={selectedOrder.payment_status === 'paid' ? 'checkmark-circle' : selectedOrder.payment_status === 'refunded' ? 'return-down-back-outline' : 'time-outline'}
+                    size={16}
+                    color={selectedOrder.payment_status === 'paid' ? '#16a34a' : selectedOrder.payment_status === 'refunded' ? '#e11d48' : '#d97706'}
+                    style={{ marginRight: 6 }}
+                  />
+                  <Text style={{
+                    fontSize: 13,
+                    fontWeight: '700',
+                    color: selectedOrder.payment_status === 'paid' ? '#15803d' : selectedOrder.payment_status === 'refunded' ? '#be123c' : '#b45309'
+                  }}>
+                    {selectedOrder.payment_status === 'paid'
+                      ? (isRazorpayPaidOrder(selectedOrder)
+                          ? `Paid Online (${String(selectedOrder.payment_method || 'RAZORPAY').toUpperCase()})`
+                          : 'Payment Verified')
+                      : selectedOrder.payment_status === 'partially_refunded'
+                      ? 'Partially Refunded'
+                      : selectedOrder.payment_status === 'refunded'
+                      ? 'Refunded'
+                      : 'Payment Pending'}
+                  </Text>
+                </View>
+                {selectedOrder.payment_reference && String(selectedOrder.payment_reference).startsWith('pay_') && (
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#047857' }}>
+                    {selectedOrder.payment_reference}
+                  </Text>
+                )}
               </View>
 
               {getActionButtons(selectedOrder)}
@@ -1588,19 +1764,93 @@ export default function OrdersScreen({ route }) {
                 <Text style={{ color: '#64748b', fontWeight: '600' }}>Keep Order</Text>
               </TouchableOpacity>
 
+                <TouchableOpacity
+                  style={[
+                    styles.modalBtn,
+                    {
+                      backgroundColor: cancelReason.trim().length === 0 ? '#cbd5e1' : '#ef4444',
+                      marginLeft: 10,
+                      opacity: (actionLoading || cancelReason.trim().length === 0) ? 0.6 : 1
+                    }
+                  ]}
+                  disabled={actionLoading || cancelReason.trim().length === 0}
+                  onPress={() => cancelOrder(selectedOrder?.id)}
+                >
+                  <Text style={{ color: '#fff', fontWeight: '700' }}>Confirm Cancel</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
+
+      {/* Issue Refund Modal (1-Click Razorpay / Cash / UPI Refund) */}
+      <Modal
+        visible={showRefundModal}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setShowRefundModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { padding: 20 }]}>
+            <Text style={styles.modalTitle}>Issue Refund</Text>
+            {selectedOrder && isRazorpayPaidOrder(selectedOrder) && refundMethodChoice !== 'cash' && (
+              <View style={{ backgroundColor: '#ecfdf5', padding: 10, borderRadius: 10, marginTop: 8, borderWidth: 1, borderColor: '#a7f3d0' }}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: '#047857' }}>
+                  Auto Razorpay Refund ({selectedOrder.payment_reference || 'Online'})
+                </Text>
+              </View>
+            )}
+            <Text style={{ fontSize: 12, fontWeight: '700', color: '#475569', marginTop: 12 }}>Refund Amount</Text>
+            <TextInput
+              style={[styles.reasonInput, { marginTop: 6 }]}
+              keyboardType="numeric"
+              value={refundAmountInput}
+              onChangeText={setRefundAmountInput}
+              placeholder="Amount in INR"
+            />
+            <Text style={{ fontSize: 12, fontWeight: '700', color: '#475569', marginTop: 10 }}>Refund Method</Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+              {['original', 'upi', 'cash', 'card'].map(m => (
+                <TouchableOpacity
+                  key={m}
+                  onPress={() => setRefundMethodChoice(m)}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    borderRadius: 8,
+                    borderWidth: 1,
+                    borderColor: refundMethodChoice === m ? '#e11d48' : '#cbd5e1',
+                    backgroundColor: refundMethodChoice === m ? '#e11d48' : '#fff',
+                  }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: refundMethodChoice === m ? '#fff' : '#334155' }}>
+                    {m.toUpperCase()}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: '#475569', marginTop: 10 }}>Reason</Text>
+            <TextInput
+              style={[styles.reasonInput, { marginTop: 6 }]}
+              value={refundReasonChoice}
+              onChangeText={setRefundReasonChoice}
+              placeholder="Refund reason"
+            />
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 16 }}>
               <TouchableOpacity
-                style={[
-                  styles.modalBtn,
-                  {
-                    backgroundColor: cancelReason.trim().length === 0 ? '#cbd5e1' : '#ef4444',
-                    marginLeft: 10,
-                    opacity: (actionLoading || cancelReason.trim().length === 0) ? 0.6 : 1
-                  }
-                ]}
-                disabled={actionLoading || cancelReason.trim().length === 0}
-                onPress={() => cancelOrder(selectedOrder?.id)}
+                style={[styles.modalBtn, { backgroundColor: '#f1f5f9' }]}
+                onPress={() => setShowRefundModal(false)}
               >
-                <Text style={{ color: '#fff', fontWeight: '700' }}>Confirm Cancel</Text>
+                <Text style={{ color: '#64748b', fontWeight: '600' }}>Close</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalBtn, { backgroundColor: '#e11d48', marginLeft: 10, opacity: refundProcessing ? 0.6 : 1 }]}
+                disabled={refundProcessing}
+                onPress={handleMobileRefund}
+              >
+                <Text style={{ color: '#fff', fontWeight: '700' }}>
+                  {refundProcessing ? 'Refunding...' : 'Confirm Refund'}
+                </Text>
               </TouchableOpacity>
             </View>
           </View>

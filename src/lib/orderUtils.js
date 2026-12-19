@@ -360,6 +360,9 @@ export function doesOrderBelongToRider({ order, profile = null, restaurantSettin
 
   const notes = String(order.rawTakeawayNotes ?? order.takeaway_notes ?? '');
   const dispatch = order.delivery_dispatch || order.dbDispatch || null;
+  if (String(dispatch?.provider || order.provider || '').toLowerCase() === 'borzo') {
+    return false;
+  }
   const assignedRiderId = extractTakeawayNoteTag(notes, 'RIDER_ID') || dispatch?.rider_id || null;
   const assignedRiderName = extractTakeawayNoteTag(notes, 'RIDER') || extractTakeawayNoteTag(notes, 'CASH_COLLECTED_BY') || dispatch?.rider_name || null;
 
@@ -481,6 +484,8 @@ export function calculateRiderFloatingSummary({ orders = [], restaurantSettings 
 
   for (const ord of orders || []) {
     if (!ord) continue;
+    const dispatchProvider = String(ord.delivery_dispatch?.provider || ord.dbDispatch?.provider || ord.provider || '').toLowerCase();
+    if (dispatchProvider === 'borzo') continue;
     const status = ord.orderStatus ?? ord.status;
     if (status === 'cancelled') continue;
     if (status !== 'completed') continue;
@@ -912,3 +917,28 @@ export function getOrderDiscountDetails(order) {
 
   return { discountAmount, offerCode };
 }
+
+export function isRazorpayPaidOrder(order) {
+  if (!order) return false;
+  const pStatus = String(order.payment_status || '').toLowerCase().trim();
+  if (pStatus !== 'paid' && pStatus !== 'completed' && pStatus !== 'partially_refunded') return false;
+  const ref = String(order.payment_reference || '').trim();
+  const method = String(order.payment_method || order.payment_mode || '').toLowerCase().trim();
+  return (
+    order.marked_paid_by === 'Razorpay' ||
+    ref.startsWith('pay_') ||
+    ['netbanking', 'wallet', 'emi', 'paylater', 'razorpay', 'razorpay_upi'].includes(method)
+  );
+}
+
+export function willAutoCompleteOnServe(order) {
+  if (!order) return false;
+  const pStatus = String(order.payment_status || '').toLowerCase().trim();
+  if (pStatus !== 'paid' && pStatus !== 'completed') return false;
+  const orderType = String(order.order_type || 'dine_in').toLowerCase().trim();
+  const tableNameLower = String(order.table_name || '').toLowerCase();
+  const notes = `${String(order.takeaway_notes || '')} ${String(order.special_instructions || '')}`;
+  const isDelivery = orderType === 'delivery' || tableNameLower.includes('delivery') || notes.includes('[DELIVERY]');
+  return !isDelivery;
+}
+

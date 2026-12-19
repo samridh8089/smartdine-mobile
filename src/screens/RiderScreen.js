@@ -480,6 +480,7 @@ export default function RiderScreen({ navigation, route }) {
           deliveryAddress: cleanAddress,
           customerLat,
           customerLng,
+          delivery_dispatch: order.delivery_dispatch || null,
           items: (order.order_items || []).map(it => ({
             name: it.menu_item_name,
             quantity: it.quantity,

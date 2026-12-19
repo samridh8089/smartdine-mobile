@@ -31,6 +31,18 @@ export default function ReportsScreen({ route }) {
   const [isOffline, setIsOffline] = useState(false);
   const [dishReviews, setDishReviews] = useState([]);
   const [reviewsSummary, setReviewsSummary] = useState({ totalReviews: 0, avgRating: 0, negativeCount: 0, flaggedDishes: [] });
+  const [borzoLedger, setBorzoLedger] = useState({
+    summary: {
+      totalDispatches: 0,
+      deliveredDispatches: 0,
+      activeDispatches: 0,
+      cancelledDispatches: 0,
+      totalCustomerFeeCollected: 0,
+      totalBorzoWalletDeducted: 0,
+      netDeliveryMargin: 0,
+    },
+    rows: [],
+  });
 
   const [metrics, setMetrics] = useState({
     totalRevenue: 0,
@@ -45,6 +57,7 @@ export default function ReportsScreen({ route }) {
     cashRevenue: 0,
     upiRevenue: 0,
     cardRevenue: 0,
+    onlineRevenue: 0,
     otherRevenue: 0,
     staffCollections: [],
     topItems: [],
@@ -126,19 +139,34 @@ export default function ReportsScreen({ route }) {
       let cashRevenue = 0;
       let upiRevenue = 0;
       let cardRevenue = 0;
+      let onlineRevenue = 0;
       let otherRevenue = 0;
       const staffMap = {};
 
       settledOrders.forEach(o => {
         const amt = getAuthoritativeOrderTotal(o);
-        const method = (o.payment_method || o.payment_mode || 'cash').toLowerCase();
+        const method = (o.payment_method || o.payment_mode || 'cash').toLowerCase().trim();
+        const payRef = String(o.payment_reference || '').trim();
+        const isRazorpay =
+          o.marked_paid_by === 'Razorpay' ||
+          payRef.startsWith('pay_') ||
+          ['netbanking', 'wallet', 'emi', 'paylater', 'razorpay', 'razorpay_upi'].includes(method);
         const staff = o.server_name || o.waiter_name || o.staff_name || 'Staff / Counter';
 
         if (!staffMap[staff]) {
           staffMap[staff] = { name: staff, cash: 0, upi: 0, card: 0, total: 0 };
         }
 
-        if (method.includes('upi') || method.includes('online') || method.includes('qr') || method.includes('gpay') || method.includes('phonepe') || method.includes('paytm')) {
+        if (isRazorpay) {
+          onlineRevenue += amt;
+          if (method.includes('card')) {
+            cardRevenue += amt;
+            staffMap[staff].card += amt;
+          } else {
+            upiRevenue += amt;
+            staffMap[staff].upi += amt;
+          }
+        } else if (method.includes('upi') || method.includes('online') || method.includes('qr') || method.includes('gpay') || method.includes('phonepe') || method.includes('paytm')) {
           upiRevenue += amt;
           staffMap[staff].upi += amt;
         } else if (method.includes('card') || method.includes('pos')) {
@@ -149,7 +177,7 @@ export default function ReportsScreen({ route }) {
           staffMap[staff].cash += amt;
         } else {
           otherRevenue += amt;
-          staffMap[staff].cash += amt;
+          staffMap[staff].upi += amt;
         }
         staffMap[staff].total += amt;
       });
@@ -252,6 +280,7 @@ export default function ReportsScreen({ route }) {
         cashRevenue,
         upiRevenue,
         cardRevenue,
+        onlineRevenue,
         otherRevenue,
         staffCollections,
         topItems,
@@ -274,6 +303,33 @@ export default function ReportsScreen({ route }) {
           const revJson = await revRes.json().catch(() => ({}));
           if (Array.isArray(revJson?.reviews)) setDishReviews(revJson.reviews);
           if (revJson?.summary) setReviewsSummary(revJson.summary);
+        }
+      } catch (_) {}
+
+      try {
+        const toIstDateStr = (dt) =>
+          new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(dt);
+        const startStr = timeRange === 'custom' ? customStartDate : toIstDateStr(fromDate);
+        const endStr = timeRange === 'custom' ? customEndDate : toIstDateStr(toDate);
+        const borzoRes = await fetchWithAuth(
+          `/api/delivery/borzo-ledger?restaurantId=${encodeURIComponent(restaurantId)}&startDate=${encodeURIComponent(startStr)}&endDate=${encodeURIComponent(endStr)}`
+        );
+        if (borzoRes?.ok) {
+          const borzoJson = await borzoRes.json().catch(() => ({}));
+          if (borzoJson?.success) {
+            setBorzoLedger({
+              summary: borzoJson.summary || {
+                totalDispatches: 0,
+                deliveredDispatches: 0,
+                activeDispatches: 0,
+                cancelledDispatches: 0,
+                totalCustomerFeeCollected: 0,
+                totalBorzoWalletDeducted: 0,
+                netDeliveryMargin: 0,
+              },
+              rows: Array.isArray(borzoJson.rows) ? borzoJson.rows : [],
+            });
+          }
         }
       } catch (_) {}
 
@@ -316,8 +372,8 @@ export default function ReportsScreen({ route }) {
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <View style={styles.header}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: 16, marginBottom: 8 }}>
-          <Text style={styles.title}>Reports &amp; Analytics</Text>
+        <Text style={[styles.title, { marginBottom: 8 }]}>Reports &amp; Analytics</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }} contentContainerStyle={{ paddingHorizontal: 16 }}>
           <View style={styles.sectionTogglePill}>
             <TouchableOpacity
               onPress={() => setReportTab('all')}
@@ -341,8 +397,16 @@ export default function ReportsScreen({ route }) {
                 Reviews{(reviewsSummary?.negativeCount || 0) > 0 ? ` (${reviewsSummary.negativeCount}!)` : ''}
               </Text>
             </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setReportTab('borzo')}
+              style={[styles.sectionToggleBtn, reportTab === 'borzo' && styles.sectionToggleBtnActive]}
+            >
+              <Text style={[styles.sectionToggleText, reportTab === 'borzo' && styles.sectionToggleTextActive]}>
+                Borzo ({borzoLedger.summary?.totalDispatches || 0})
+              </Text>
+            </TouchableOpacity>
           </View>
-        </View>
+        </ScrollView>
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rangeScroll}>
           {[
@@ -386,7 +450,88 @@ export default function ReportsScreen({ route }) {
             <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadReportData(); }} />
           }
         >
-          {reportTab === 'reviews' ? (
+          {reportTab === 'borzo' ? (
+            <View>
+              <Text style={styles.sectionTitle}>Borzo Courier Wallet Ledger ({getRangeLabel()})</Text>
+              <View style={styles.grid}>
+                <View style={styles.metricTile}>
+                  <Text style={styles.metricTileValue}>{borzoLedger.summary?.totalDispatches || 0}</Text>
+                  <Text style={styles.metricTileLabel}>
+                    Borzo Orders ({borzoLedger.summary?.cancelledDispatches || 0} Cancelled ₹0)
+                  </Text>
+                </View>
+                <View style={styles.metricTile}>
+                  <Text style={[styles.metricTileValue, { color: COLORS.primary }]}>
+                    {formatCurrency(borzoLedger.summary?.totalCustomerFeeCollected || 0)}
+                  </Text>
+                  <Text style={styles.metricTileLabel}>Customer Fee</Text>
+                </View>
+                <View style={styles.metricTile}>
+                  <Text style={styles.metricTileValue}>
+                    {formatCurrency(borzoLedger.summary?.totalBorzoWalletDeducted || 0)}
+                  </Text>
+                  <Text style={styles.metricTileLabel}>Borzo Wallet Cost</Text>
+                </View>
+                <View style={styles.metricTile}>
+                  <Text
+                    style={[
+                      styles.metricTileValue,
+                      {
+                        color:
+                          (borzoLedger.summary?.netDeliveryMargin || 0) < 0 ? '#dc2626' : '#059669',
+                      },
+                    ]}
+                  >
+                    {(borzoLedger.summary?.netDeliveryMargin || 0) < 0 ? '-' : '+'}
+                    {formatCurrency(Math.abs(borzoLedger.summary?.netDeliveryMargin || 0))}
+                  </Text>
+                  <Text style={styles.metricTileLabel}>Net Delivery Margin</Text>
+                </View>
+              </View>
+
+              <Text style={styles.sectionTitle}>Order-wise Borzo Settlement</Text>
+              {(borzoLedger.rows || []).length === 0 ? (
+                <View style={styles.emptyCard}>
+                  <Text style={styles.emptyText}>No Borzo dispatches found in this date range.</Text>
+                </View>
+              ) : (
+                borzoLedger.rows.map((row) => (
+                  <View key={row.id} style={[styles.listRow, { flexDirection: 'column', alignItems: 'stretch' }]}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Text style={{ fontSize: 13, fontWeight: '800', color: '#0f172a' }}>
+                        {row.orderNumber} · Borzo #{row.borzoOrderId || '—'}
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: '800',
+                          color: row.isCancelled ? '#dc2626' : row.isDelivered ? '#059669' : '#d97706',
+                        }}
+                      >
+                        {row.isCancelled ? 'CANCELLED (₹0)' : String(row.deliveryStatus || '').toUpperCase()}
+                      </Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 }}>
+                      <Text style={styles.topSubtext}>
+                        Cust: {formatCurrency(row.customerPaidFee)} · Borzo: {formatCurrency(row.borzoWalletDeducted)}
+                        {row.distanceKm ? ` · ${row.distanceKm} km` : ''}
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: '800',
+                          color: row.netMargin < 0 ? '#dc2626' : '#059669',
+                        }}
+                      >
+                        {row.netMargin < 0 ? '-' : '+'}
+                        {formatCurrency(Math.abs(row.netMargin))}
+                      </Text>
+                    </View>
+                  </View>
+                ))
+              )}
+            </View>
+          ) : reportTab === 'reviews' ? (
             <View>
               <Text style={styles.sectionTitle}>Dish Ratings &amp; Negative Alerts</Text>
               <View style={styles.grid}>
@@ -597,6 +742,11 @@ export default function ReportsScreen({ route }) {
               <View style={styles.paymentMethodPill}>
                 <Text style={styles.paymentMethodLabel}>Card</Text>
                 <Text style={styles.paymentMethodValue}>{formatCurrency(metrics.cardRevenue || 0)}</Text>
+              </View>
+
+              <View style={styles.paymentMethodPill}>
+                <Text style={styles.paymentMethodLabel}>Online (RZP)</Text>
+                <Text style={[styles.paymentMethodValue, { color: '#059669' }]}>{formatCurrency(metrics.onlineRevenue || 0)}</Text>
               </View>
             </View>
 

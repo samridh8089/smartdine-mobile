@@ -379,14 +379,22 @@ export default function CashierScreen({ route }) {
                   </View>
 
                   {/* Payment Status & Actions */}
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <TouchableOpacity
-                      style={[styles.actionBtn, { backgroundColor: '#0284c7' }]}
-                      onPress={() => setSelectedOrderForBill(item)}
-                    >
-                      <Ionicons name="receipt-outline" size={15} color="#fff" style={{ marginRight: 4 }} />
-                      <Text style={styles.actionBtnText}>Bill & Settle</Text>
-                    </TouchableOpacity>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    {(item.payment_status === 'paid' && (item.marked_paid_by === 'Razorpay' || String(item.payment_reference || '').startsWith('pay_'))) ? (
+                      <View style={{ backgroundColor: '#ecfdf5', paddingHorizontal: 8, paddingVertical: 5, borderRadius: 8, borderWidth: 1, borderColor: '#a7f3d0' }}>
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#047857' }}>
+                          Paid ({String(item.payment_method || 'ONLINE').toUpperCase()})
+                        </Text>
+                      </View>
+                    ) : (
+                      <TouchableOpacity
+                        style={[styles.actionBtn, { backgroundColor: '#0284c7' }]}
+                        onPress={() => setSelectedOrderForBill(item)}
+                      >
+                        <Ionicons name="receipt-outline" size={15} color="#fff" style={{ marginRight: 4 }} />
+                        <Text style={styles.actionBtnText}>Bill & Settle</Text>
+                      </TouchableOpacity>
+                    )}
 
                     {item.payment_status === 'customer_marked_paid' && (
                       <TouchableOpacity
