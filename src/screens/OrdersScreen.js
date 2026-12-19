@@ -24,6 +24,11 @@ import { mobileCache } from '../lib/mobileCache';
 const ORDER_STATUSES = ['all', 'new', 'accepted', 'preparing', 'ready', 'served', 'completed', 'paid', 'cancelled'];
 const PENDING_OWNER_ORDERS_KEY = '@smartdine_owner_pending_orders';
 
+function isOrderPaymentSettled(status) {
+  const s = String(status || '').toLowerCase().trim();
+  return s === 'paid' || s === 'completed' || s === 'partially_refunded' || s === 'refunded';
+}
+
 export default function OrdersScreen({ route }) {
   const navigation = useNavigation();
   const profile = route?.params?.profile ?? {};
@@ -424,6 +429,10 @@ export default function OrdersScreen({ route }) {
   }, [selectedOrder?.id, selectedOrder?.status, selectedOrder?.payment_status, restaurantId]);
 
   const promptCollectPayment = (order) => {
+    if (isOrderPaymentSettled(order?.payment_status)) {
+      Alert.alert('Payment Settled', 'This order is already paid or refunded.');
+      return;
+    }
     setPaymentTargetOrder(order);
     setSelectedPaymentMethod(null);
     setShowPaymentModal(true);
@@ -914,7 +923,7 @@ export default function OrdersScreen({ route }) {
     const matchStatus = statusFilter === 'all' 
       ? true 
       : statusFilter === 'paid' 
-      ? o.payment_status === 'paid' 
+      ? (o.payment_status === 'paid' || o.payment_status === 'partially_refunded') 
       : o.status === statusFilter;
     const itemsSummary = getItemsSummaryText(o.order_items).toLowerCase();
     const tableName = (o.table_name || `Table ${o.table_id || ''}`).toLowerCase();
@@ -988,7 +997,7 @@ export default function OrdersScreen({ route }) {
           </TouchableOpacity>
         )}
 
-        {s === 'served' && order.payment_status === 'paid' && isDeliveryOrderItem && ['owner', 'manager', 'cashier'].includes(role) && (
+        {s === 'served' && (order.payment_status === 'paid' || order.payment_status === 'partially_refunded') && isDeliveryOrderItem && ['owner', 'manager', 'cashier'].includes(role) && (
           <TouchableOpacity
             style={[styles.btn, { backgroundColor: '#059669' }]}
             disabled={actionLoading}
@@ -999,7 +1008,7 @@ export default function OrdersScreen({ route }) {
           </TouchableOpacity>
         )}
 
-        {['served', 'ready'].includes(s) && order.payment_status !== 'paid' && ['owner', 'manager', 'cashier'].includes(role) && (
+        {['served', 'ready'].includes(s) && !isOrderPaymentSettled(order.payment_status) && ['owner', 'manager', 'cashier'].includes(role) && (
           <TouchableOpacity
             style={[styles.btn, { backgroundColor: COLORS.primary }]}
             disabled={actionLoading}
@@ -1010,7 +1019,7 @@ export default function OrdersScreen({ route }) {
           </TouchableOpacity>
         )}
 
-        {order.payment_status !== 'paid' && s !== 'cancelled' && Number(getAuthoritativeOrderTotal(order)) >= 1 && ['owner', 'manager', 'cashier', 'waiter'].includes(role) && (
+        {!isOrderPaymentSettled(order.payment_status) && s !== 'cancelled' && Number(getAuthoritativeOrderTotal(order)) >= 1 && ['owner', 'manager', 'cashier', 'waiter'].includes(role) && (
           <TouchableOpacity
             style={[styles.btn, { backgroundColor: '#059669', marginTop: 8 }]}
             disabled={actionLoading || reconcilingRazorpayId === order.id}
@@ -1030,7 +1039,7 @@ export default function OrdersScreen({ route }) {
             onPress={() => {
               const total = getAuthoritativeOrderTotal(order);
               setRefundAmountInput(String(total));
-              setRefundMethodChoice(isRazorpayPaidOrder(order) ? 'original' : (order.payment_method === 'cash' ? 'cash' : 'upi'));
+              setRefundMethodChoice(isRazorpayPaidOrder(order) ? 'razorpay' : (order.payment_method === 'cash' ? 'cash' : 'upi'));
               setRefundReasonChoice('Customer Dispute / Food Rejected');
               setShowRefundModal(true);
             }}
@@ -1058,7 +1067,8 @@ export default function OrdersScreen({ route }) {
     const statusColor = getStatusColor(item.status);
     const items = item.order_items || [];
     const tableName = item.table_name || (item.order_type === 'takeaway' ? 'Takeaway' : `Table ${item.table_id || ''}`);
-    const isPaid = item.payment_status === 'paid' || item.status === 'completed';
+    const isPaid = item.payment_status === 'paid' || item.payment_status === 'completed' || item.payment_status === 'partially_refunded' || item.status === 'completed';
+    const isFullRefunded = item.payment_status === 'refunded';
 
     return (
       <TouchableOpacity
@@ -1078,9 +1088,11 @@ export default function OrdersScreen({ route }) {
           </View>
 
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            {isPaid && (
+            {isFullRefunded ? (
+              <Text style={{ fontSize: 11, fontWeight: '700', color: '#e11d48' }}>Refunded</Text>
+            ) : isPaid ? (
               <Text style={{ fontSize: 11, fontWeight: '700', color: '#15803d' }}>Paid</Text>
-            )}
+            ) : null}
             <Text style={{ fontSize: 11, fontWeight: '700', color: statusColor }}>
               {getStatusLabel(item.status)}
             </Text>
@@ -1810,24 +1822,30 @@ export default function OrdersScreen({ route }) {
             />
             <Text style={{ fontSize: 12, fontWeight: '700', color: '#475569', marginTop: 10 }}>Refund Method</Text>
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
-              {['original', 'upi', 'cash', 'card'].map(m => (
-                <TouchableOpacity
-                  key={m}
-                  onPress={() => setRefundMethodChoice(m)}
-                  style={{
-                    paddingHorizontal: 12,
-                    paddingVertical: 8,
-                    borderRadius: 8,
-                    borderWidth: 1,
-                    borderColor: refundMethodChoice === m ? '#e11d48' : '#cbd5e1',
-                    backgroundColor: refundMethodChoice === m ? '#e11d48' : '#fff',
-                  }}
-                >
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: refundMethodChoice === m ? '#fff' : '#334155' }}>
-                    {m.toUpperCase()}
-                  </Text>
-                </TouchableOpacity>
-              ))}
+              {['razorpay', 'original', 'upi', 'cash', 'card'].map(m => {
+                const isRzpMethod = m === 'razorpay';
+                const rzpDisabled = isRzpMethod && !(selectedOrder && isRazorpayPaidOrder(selectedOrder));
+                return (
+                  <TouchableOpacity
+                    key={m}
+                    disabled={rzpDisabled}
+                    onPress={() => !rzpDisabled && setRefundMethodChoice(m)}
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                      borderRadius: 8,
+                      borderWidth: 1,
+                      opacity: rzpDisabled ? 0.45 : 1,
+                      borderColor: refundMethodChoice === m ? '#e11d48' : '#cbd5e1',
+                      backgroundColor: refundMethodChoice === m ? '#e11d48' : '#fff',
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: refundMethodChoice === m ? '#fff' : '#334155' }}>
+                      {isRzpMethod ? 'RAZORPAY' : m.toUpperCase()}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
             <Text style={{ fontSize: 12, fontWeight: '700', color: '#475569', marginTop: 10 }}>Reason</Text>
             <TextInput
