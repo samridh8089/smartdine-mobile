@@ -159,7 +159,7 @@ export async function fetchLiveTableStatus(restaurantId) {
 
       const tblOrders = activeOrders.filter(o => o.table_id === t.id || (o.table_name && o.table_name.toLowerCase() === t.name.toLowerCase()));
       const activeCount = tblOrders.length;
-      const paymentPending = tblOrders.some(o => o.payment_status !== 'paid');
+      const paymentPending = tblOrders.some(o => !['paid', 'completed', 'partially_refunded', 'refunded'].includes(String(o.payment_status || '').toLowerCase()));
 
       let status = 'available';
       if (!qrEnabled) {

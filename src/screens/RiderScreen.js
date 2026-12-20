@@ -441,15 +441,18 @@ export default function RiderScreen({ navigation, route }) {
           slaMinutesOverride,
         });
 
-        const isExplicitOnline = /PAYMENT:\s*(ONLINE|UPI|PREPAID|RAZORPAY)/i.test(notes) ||
-          ['upi', 'online', 'razorpay', 'card'].includes(String(order.payment_method || '').toLowerCase()) ||
+        const payStatusNorm = String(order.payment_status || '').toLowerCase().trim();
+        const isSettledOrRefunded = ['paid', 'completed', 'partially_refunded', 'refunded'].includes(payStatusNorm);
+        const isExplicitOnline =
+          /PAYMENT:\s*(ONLINE|UPI|PREPAID|RAZORPAY)/i.test(notes) ||
+          ['upi', 'online', 'razorpay', 'razorpay_upi', 'card', 'netbanking', 'wallet', 'emi', 'paylater', 'split'].includes(String(order.payment_method || '').toLowerCase()) ||
           order.payment_status === 'customer_marked_paid';
         const isCod = !isExplicitOnline && (
           /PAYMENT:\s*COD/i.test(notes) ||
           /PAYMENT_METHOD:\s*Cash/i.test(notes) ||
           /CASH_COLLECTED_BY:/i.test(notes) ||
           order.payment_method === 'cash' ||
-          order.payment_status !== 'paid'
+          !isSettledOrRefunded
         );
 
         return {
@@ -785,14 +788,16 @@ export default function RiderScreen({ navigation, route }) {
                 styles.paymentStatusText,
                 item.isCashHandedOver && { color: '#047857' },
                 !item.isCashHandedOver && isCompletedCard && item.isCod && { color: '#b45309' },
-                !isCompletedCard && item.paymentStatus !== 'paid' && item.isCod && { color: '#be123c' },
+                !isCompletedCard && !['paid', 'completed', 'partially_refunded', 'refunded'].includes(String(item.paymentStatus || '').toLowerCase()) && item.isCod && { color: '#be123c' },
               ]}
             >
               {item.isCashHandedOver
                 ? 'Settled'
                 : isCompletedCard && item.isCod
                 ? 'COD Pending'
-                : item.paymentStatus === 'paid'
+                : ['partially_refunded', 'refunded'].includes(String(item.paymentStatus || '').toLowerCase())
+                ? (item.paymentStatus === 'partially_refunded' ? 'Partially Refunded' : 'Refunded')
+                : ['paid', 'completed'].includes(String(item.paymentStatus || '').toLowerCase())
                 ? (item.isCod ? 'Cash Paid' : 'Prepaid')
                 : item.isCod
                 ? 'Collect Cash'

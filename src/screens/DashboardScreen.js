@@ -458,7 +458,7 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
   const totalRevenue = settledOrders.reduce((s, o) => s + getAuthoritativeOrderTotal(o), 0);
 
   const cancelledOrdersToday = todayOrders.filter(o => o.status === 'cancelled');
-  const unpaidCancelledOrdersToday = cancelledOrdersToday.filter(o => o.payment_status !== 'paid');
+  const unpaidCancelledOrdersToday = cancelledOrdersToday.filter(o => !['paid', 'completed', 'partially_refunded', 'refunded'].includes(String(o.payment_status || '').toLowerCase()));
   const cancelledLostValue = unpaidCancelledOrdersToday.reduce((s, o) => s + getAuthoritativeOrderTotal(o), 0);
 
   const totalOrdersCount = validTodayOrders.length;
