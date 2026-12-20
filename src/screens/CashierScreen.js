@@ -287,9 +287,10 @@ export default function CashierScreen({ route }) {
   const unpaidCount = orders.filter(o => o.payment_status === 'pending').length;
 
   const filteredOrders = orders.filter(o => {
+    const pay = String(o.payment_status || '').toLowerCase().trim();
     if (tab === 'unpaid') return o.payment_status === 'pending';
     if (tab === 'marked') return o.payment_status === 'customer_marked_paid';
-    if (tab === 'paid') return o.payment_status === 'paid';
+    if (tab === 'paid') return ['paid', 'completed', 'partially_refunded', 'refunded'].includes(pay);
     return true;
   });
 
@@ -361,7 +362,13 @@ export default function CashierScreen({ route }) {
                       color={COLORS.textDark}
                       style={{ marginRight: 6 }}
                     />
-                    <View><Text style={styles.tableName}>{tableName}</Text><Text style={{ fontSize: 11, fontWeight: '700', color: '#64748b' }}>#{getFormattedOrderId(item, profile?.restaurant_name || '')}</Text></View>
+                    <View>
+                      <Text style={styles.tableName}>{tableName}</Text>
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#64748b' }}>
+                        #{getFormattedOrderId(item, profile?.restaurant_name || '')}
+                        {(item.bill_number || item.kot_number) ? ` • ${item.bill_number || item.kot_number}` : ''}
+                      </Text>
+                    </View>
                   </View>
 
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
@@ -380,7 +387,13 @@ export default function CashierScreen({ route }) {
 
                   {/* Payment Status & Actions */}
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                    {(item.payment_status === 'paid' && (item.marked_paid_by === 'Razorpay' || String(item.payment_reference || '').startsWith('pay_'))) ? (
+                    {(['partially_refunded', 'refunded'].includes(String(item.payment_status || '').toLowerCase().trim())) ? (
+                      <View style={{ backgroundColor: '#fff1f2', paddingHorizontal: 8, paddingVertical: 5, borderRadius: 8, borderWidth: 1, borderColor: '#fecdd3' }}>
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#be123c' }}>
+                          {item.payment_status === 'partially_refunded' ? 'Partially Refunded' : 'Refunded'}
+                        </Text>
+                      </View>
+                    ) : (['paid', 'completed'].includes(String(item.payment_status || '').toLowerCase().trim()) && (item.marked_paid_by === 'Razorpay' || String(item.payment_reference || '').startsWith('pay_') || ['upi', 'card', 'wallet', 'netbanking', 'razorpay', 'razorpay_upi', 'emi', 'paylater'].includes(String(item.payment_method || '').toLowerCase().trim()))) ? (
                       <View style={{ backgroundColor: '#ecfdf5', paddingHorizontal: 8, paddingVertical: 5, borderRadius: 8, borderWidth: 1, borderColor: '#a7f3d0' }}>
                         <Text style={{ fontSize: 11, fontWeight: '800', color: '#047857' }}>
                           Paid ({String(item.payment_method || 'ONLINE').toUpperCase()})
@@ -407,7 +420,7 @@ export default function CashierScreen({ route }) {
                       </TouchableOpacity>
                     )}
 
-                    {['ready', 'served'].includes(item.status) && item.payment_status === 'paid' && (
+                    {['ready', 'served'].includes(item.status) && ['paid', 'completed', 'partially_refunded', 'refunded'].includes(String(item.payment_status || '').toLowerCase().trim()) && (
                       <TouchableOpacity
                         style={[styles.actionBtn, { backgroundColor: COLORS.primary }]}
                         disabled={isBusy}
@@ -447,6 +460,7 @@ export default function CashierScreen({ route }) {
                 </Text>
                 <Text style={styles.billModalSub}>
                   {selectedOrderForBill?.table_name || 'Takeaway'} • #{getFormattedOrderId(selectedOrderForBill, profile?.restaurant_name || '')}
+                  {selectedOrderForBill?.bill_number ? ` • ${selectedOrderForBill.bill_number}` : (selectedOrderForBill?.kot_number ? ` • ${selectedOrderForBill.kot_number}` : '')}
                 </Text>
               </View>
               <TouchableOpacity

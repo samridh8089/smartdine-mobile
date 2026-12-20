@@ -563,7 +563,7 @@ export default function KitchenScreen({ route }) {
             const currentDiscountAmount = Number(parentOrd?.discount_amount || 0);
             const newDiscountAmount = Math.max(0, parseFloat((currentDiscountAmount - cancelledBatchPromoAmt).toFixed(2)));
 
-            const isPaid = parentOrd?.payment_status === 'paid';
+            const isPaid = ['paid', 'completed', 'partially_refunded', 'refunded'].includes(String(parentOrd?.payment_status || '').toLowerCase().trim());
 
             await supabase.from('orders').update({
               status: parentStatus,

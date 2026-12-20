@@ -563,7 +563,10 @@ export default function RiderScreen({ navigation, route }) {
           orderUpdatePayload.payment_method = 'cash';
           orderUpdatePayload.paid_at = now;
         } else {
-          nextPaymentStatus = targetOrder?.paymentStatus === 'customer_marked_paid' ? 'customer_marked_paid' : 'paid';
+          const curPay = String(targetOrder?.paymentStatus || '').toLowerCase().trim();
+          nextPaymentStatus = ['partially_refunded', 'refunded'].includes(curPay)
+            ? curPay
+            : (targetOrder?.paymentStatus === 'customer_marked_paid' ? 'customer_marked_paid' : 'paid');
           orderUpdatePayload.payment_status = nextPaymentStatus;
           orderUpdatePayload.payment_method = targetOrder?.paymentMethod || 'upi';
           if (nextPaymentStatus === 'paid') orderUpdatePayload.paid_at = now;
@@ -737,7 +740,7 @@ export default function RiderScreen({ navigation, route }) {
     });
     const stageMeta = DISPATCH_STAGE_META[dispatchStatus] || DISPATCH_STAGE_META.assigned;
     const isActionLoading = Boolean(actionLoading[item.id]);
-    const deliverLabel = item.paymentStatus === 'paid' || !item.isCod
+    const deliverLabel = ['paid', 'completed', 'partially_refunded', 'refunded'].includes(String(item.paymentStatus || '').toLowerCase()) || !item.isCod
       ? 'Mark Delivered'
       : `Collect ₹${formatRiderAmount(item.totalAmount)} Cash & Deliver`;
 
