@@ -29,6 +29,33 @@ function isOrderPaymentSettled(status) {
   return s === 'paid' || s === 'completed' || s === 'partially_refunded' || s === 'refunded';
 }
 
+function parseMobileRefundDetails(order) {
+  if (!order) return { isRefunded: false, refundAmount: 0, entries: [] };
+  const text = `${order.special_instructions || ''} ${order.notes || ''} ${order.cancellation_reason || ''}`;
+  const matches = [...text.matchAll(/\[REFUND RECORDED:\s*[^0-9]*([0-9,]+(?:\.[0-9]+)?)\s*via\s*([A-Z_]+)([^\]]*)\]?/gi)];
+  const entries = [];
+  let refundAmount = 0;
+  for (const m of matches) {
+    const amt = parseFloat(String(m[1] || '0').replace(/,/g, '')) || 0;
+    const method = String(m[2] || 'UPI').trim();
+    const tail = String(m[3] || '');
+    let reason;
+    let notes;
+    let gatewayRef;
+    for (const seg of tail.split('|')) {
+      const s = seg.trim();
+      if (/^Reason:\s*/i.test(s)) reason = s.replace(/^Reason:\s*/i, '').trim();
+      else if (/^Note:\s*/i.test(s)) notes = s.replace(/^Note:\s*/i, '').trim();
+      else if (/^Gateway(?:\s+Refund)?\s+Ref:\s*/i.test(s)) gatewayRef = s.replace(/^Gateway(?:\s+Refund)?\s+Ref:\s*/i, '').trim();
+    }
+    refundAmount += amt;
+    entries.push({ amount: amt, method, reason, notes, gatewayRef });
+  }
+  const s = String(order.payment_status || '').toLowerCase().trim();
+  const isRefunded = entries.length > 0 || s === 'partially_refunded' || s === 'refunded';
+  return { isRefunded, refundAmount, entries };
+}
+
 export default function OrdersScreen({ route }) {
   const navigation = useNavigation();
   const profile = route?.params?.profile ?? {};
@@ -721,8 +748,11 @@ export default function OrdersScreen({ route }) {
       }
       const gwRef = json?.data?.gateway_refund?.refundId || json?.data?.external_reference || '';
       const newPayStatus = json?.data?.new_payment_status || (amt < maxAmt ? 'partially_refunded' : 'refunded');
-      setOrders(prev => prev.map(o => o.id === selectedOrder.id ? { ...o, payment_status: newPayStatus } : o));
-      setSelectedOrder(prev => prev?.id === selectedOrder.id ? { ...prev, payment_status: newPayStatus } : prev);
+      const mMethod = String(json?.data?.refund_method || refundMethodChoice || 'UPI').toUpperCase();
+      const refTag = `[REFUND RECORDED: ₹${amt} via ${mMethod} | Reason: ${String(refundReasonChoice || 'Refund Processed').trim()}${gwRef ? ` | Gateway Ref: ${gwRef}` : ''}]`;
+      const appendRefNote = (cur) => (cur ? `${cur}\n${refTag}` : refTag);
+      setOrders(prev => prev.map(o => o.id === selectedOrder.id ? { ...o, payment_status: newPayStatus, special_instructions: appendRefNote(o.special_instructions) } : o));
+      setSelectedOrder(prev => prev?.id === selectedOrder.id ? { ...prev, payment_status: newPayStatus, special_instructions: appendRefNote(prev.special_instructions) } : prev);
       setShowRefundModal(false);
       Alert.alert(
         'Refund Processed',
@@ -1631,6 +1661,44 @@ export default function OrdersScreen({ route }) {
                   </Text>
                 )}
               </View>
+
+              {(() => {
+                const mobileRefund = parseMobileRefundDetails(selectedOrder);
+                if (!mobileRefund.isRefunded) return null;
+                const orderTot = getAuthoritativeOrderTotal(selectedOrder);
+                const netPaid = Math.max(0, orderTot - (mobileRefund.refundAmount || 0));
+                return (
+                  <View style={{ backgroundColor: '#fff1f2', borderColor: '#fecdd3', borderWidth: 1, borderRadius: 10, padding: 10, marginBottom: 10 }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: mobileRefund.entries.length > 0 ? 4 : 0 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: '#be123c' }}>
+                        Refunded {mobileRefund.refundAmount > 0 ? formatCurrency(mobileRefund.refundAmount) : ''}
+                      </Text>
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: '#047857' }}>
+                        Net Paid: {formatCurrency(netPaid)}
+                      </Text>
+                    </View>
+                    {mobileRefund.entries.map((entry, eIdx) => (
+                      <View key={eIdx} style={{ marginTop: 2 }}>
+                        {entry.reason ? (
+                          <Text style={{ fontSize: 11, fontWeight: '600', color: '#334155' }}>
+                            Reason: {entry.reason}
+                          </Text>
+                        ) : null}
+                        {entry.notes ? (
+                          <Text style={{ fontSize: 11, color: '#475569' }}>
+                            Note: "{entry.notes}"
+                          </Text>
+                        ) : null}
+                        {entry.gatewayRef ? (
+                          <Text style={{ fontSize: 10, color: '#64748b' }}>
+                            Ref: {entry.gatewayRef}
+                          </Text>
+                        ) : null}
+                      </View>
+                    ))}
+                  </View>
+                );
+              })()}
 
               {getActionButtons(selectedOrder)}
             </View>
