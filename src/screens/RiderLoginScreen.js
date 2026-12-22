@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../lib/supabase';
+import BambooPandaHeader, { PandaPointingPaw } from '../components/BambooPandaHeader';
 
 export default function RiderLoginScreen({ navigation }) {
   const [email, setEmail] = useState('');
@@ -25,6 +26,8 @@ export default function RiderLoginScreen({ navigation }) {
   const [loading, setLoading] = useState(false);
   const [checkingSession, setCheckingSession] = useState(true);
   const [errorMsg, setErrorMsg] = useState(null);
+  const [focusField, setFocusField] = useState('idle');
+  const [signedIn, setSignedIn] = useState(false);
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(20)).current;
@@ -141,6 +144,8 @@ export default function RiderLoginScreen({ navigation }) {
       }
 
       if (data?.user) {
+        setSignedIn(true);
+        setFocusField('idle');
         await fetchRiderProfile(data.user.id);
       } else {
         setErrorMsg('Authentication error. Please try again.');
@@ -171,30 +176,32 @@ export default function RiderLoginScreen({ navigation }) {
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
+      <StatusBar barStyle="dark-content" backgroundColor="#d1fae5" />
       <KeyboardAvoidingView
-        style={{ flex: 1 }}
+        style={{ flex: 1, backgroundColor: '#f8fafc' }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
+          <BambooPandaHeader
+            title="CleverOps Rider"
+            subtitle="Hyperlocal Food Delivery Partner"
+            focusField={focusField}
+            showPassword={showPassword}
+            signedIn={signedIn}
+            hasError={Boolean(errorMsg)}
+            emailLength={email.length}
+            passwordLength={password.length}
+          />
+
           <Animated.View
             style={[
               styles.contentWrapper,
               { opacity: fadeAnim, transform: [{ translateY: slideAnim }] },
             ]}
           >
-            {/* Brand Header */}
-            <View style={styles.brandContainer}>
-              <View style={styles.logoBadge}>
-                <MaterialCommunityIcons name="motorbike" size={40} color="#059669" />
-              </View>
-              <Text style={styles.brandTitle}>CleverOps Rider</Text>
-              <Text style={styles.brandSubtitle}>Hyperlocal Food Delivery Partner</Text>
-            </View>
-
             {/* Error Message */}
             {errorMsg ? (
               <View style={styles.errorBox}>
@@ -204,7 +211,13 @@ export default function RiderLoginScreen({ navigation }) {
             ) : null}
 
             {/* Input Card */}
-            <View style={styles.card}>
+            <View style={[styles.card, { position: 'relative' }]}>
+              <PandaPointingPaw
+                visible={!signedIn && !errorMsg && focusField !== 'password' && (!email.trim() || !password)}
+                target={!email.trim() ? 'email' : 'password'}
+                emailTop={10}
+                passwordTop={94}
+              />
               <Text style={styles.inputLabel}>RIDER EMAIL / ID</Text>
               <View style={styles.inputRow}>
                 <Ionicons name="mail-outline" size={18} color="#64748b" style={styles.inputIcon} />
@@ -213,7 +226,9 @@ export default function RiderLoginScreen({ navigation }) {
                   placeholder="deepak.soni1281@gmail.com"
                   placeholderTextColor="#94a3b8"
                   value={email}
-                  onChangeText={setEmail}
+                  onFocus={() => setFocusField('email')}
+                  onBlur={() => setFocusField((prev) => (prev === 'email' ? 'idle' : prev))}
+                  onChangeText={(t) => { setEmail(t); setErrorMsg(null); setSignedIn(false); }}
                   autoCapitalize="none"
                   keyboardType="email-address"
                 />
@@ -227,11 +242,13 @@ export default function RiderLoginScreen({ navigation }) {
                   placeholder="••••••••"
                   placeholderTextColor="#94a3b8"
                   value={password}
-                  onChangeText={setPassword}
+                  onFocus={() => setFocusField('password')}
+                  onBlur={() => setFocusField((prev) => (prev === 'password' ? 'idle' : prev))}
+                  onChangeText={(t) => { setPassword(t); setErrorMsg(null); setSignedIn(false); }}
                   secureTextEntry={!showPassword}
                 />
                 <TouchableOpacity
-                  onPress={() => setShowPassword(p => !p)}
+                  onPress={() => { setShowPassword((p) => !p); setFocusField('password'); }}
                   style={{ padding: 6 }}
                 >
                   <Ionicons
@@ -276,7 +293,7 @@ export default function RiderLoginScreen({ navigation }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: '#d1fae5',
   },
   splashContainer: {
     flex: 1,
@@ -308,13 +325,15 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    justifyContent: 'center',
-    padding: 24,
+    paddingBottom: 24,
+    backgroundColor: '#f8fafc',
   },
   contentWrapper: {
-    width: '100%',
+    width: '92%',
     maxWidth: 420,
     alignSelf: 'center',
+    marginTop: -12,
+    zIndex: 20,
   },
   brandContainer: {
     alignItems: 'center',

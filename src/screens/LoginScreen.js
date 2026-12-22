@@ -10,6 +10,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
 import { COLORS } from '../lib/theme';
 import { registerForPushNotificationsAsync } from '../lib/notifications';
+import BambooPandaHeader, { PandaPointingPaw } from '../components/BambooPandaHeader';
 import * as Updates from 'expo-updates';
 
 export default function LoginScreen({ navigation, route }) {
@@ -20,6 +21,8 @@ export default function LoginScreen({ navigation, route }) {
   const [loading, setLoading] = useState(false);
   const [checkingSession, setCheckingSession] = useState(!skipSplash);
   const [errorMsg, setErrorMsg] = useState('');
+  const [focusField, setFocusField] = useState('idle');
+  const [signedIn, setSignedIn] = useState(false);
 
   // Forgot password modal state
   const [forgotModalVisible, setForgotModalVisible] = useState(false);
@@ -254,6 +257,8 @@ export default function LoginScreen({ navigation, route }) {
       }
 
       if (data?.user) {
+        setSignedIn(true);
+        setFocusField('idle');
         await fetchProfileAndNavigate(data.user.id, data.session);
       } else {
         const failMsg = 'Login failed. Please try again.';
@@ -310,26 +315,27 @@ export default function LoginScreen({ navigation, route }) {
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="dark-content" backgroundColor="#f8fafc" />
+      <StatusBar barStyle="dark-content" backgroundColor="#d1fae5" />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1 }}
+        style={{ flex: 1, backgroundColor: '#f8fafc' }}
       >
-        <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+        <TouchableWithoutFeedback onPress={() => { Keyboard.dismiss(); setFocusField('idle'); }}>
           <ScrollView
             contentContainerStyle={styles.scrollInner}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
             showsVerticalScrollIndicator={false}
           >
-            {/* Top Brand Header */}
-            <View style={styles.brandHeader}>
-              <View style={[styles.logoCircle, { backgroundColor: 'transparent', elevation: 0, shadowOpacity: 0 }]}>
-                <Image source={require('../../assets/logo.png')} style={{ width: 64, height: 64, resizeMode: 'contain' }} />
-              </View>
-              <Text style={styles.appName}>CleverOps</Text>
-              <Text style={styles.appTagline}>Smart Restaurant Operations</Text>
-            </View>
+            {/* Bamboo Panda Brand Header */}
+            <BambooPandaHeader
+              focusField={focusField}
+              showPassword={showPassword}
+              signedIn={signedIn}
+              hasError={Boolean(errorMsg)}
+              emailLength={email.length}
+              passwordLength={password.length}
+            />
 
             {/* Login Card */}
             <Animated.View
@@ -379,54 +385,68 @@ export default function LoginScreen({ navigation, route }) {
                 </View>
               )}
 
-              {/* Email Field */}
-              <View style={styles.inputContainer}>
-                <Text style={styles.inputLabel}>EMAIL ADDRESS</Text>
-                <View style={styles.inputWrapper}>
-                  <Ionicons name="mail-outline" size={20} color="#94a3b8" style={styles.inputIcon} />
-                  <TextInput
-                    style={styles.input}
-                    placeholder="staff@restaurant.com"
-                    placeholderTextColor="#94a3b8"
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    value={email}
-                    onChangeText={(t) => { setEmail(t); setErrorMsg(''); setUnverifiedEmail(''); }}
-                    returnKeyType="next"
-                    editable={!loading}
-                  />
-                </View>
-              </View>
+              {/* Email & Password Fields with Reaching Panda Paw */}
+              <View style={{ position: 'relative' }}>
+                <PandaPointingPaw
+                  visible={!signedIn && !errorMsg && focusField !== 'password' && (!email.trim() || !password)}
+                  target={!email.trim() ? 'email' : 'password'}
+                  emailTop={-8}
+                  passwordTop={78}
+                />
 
-              {/* Password Field */}
-              <View style={styles.inputContainer}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <Text style={styles.inputLabel}>PASSWORD</Text>
-                  <TouchableOpacity onPress={() => { setForgotEmail(email); setForgotModalVisible(true); }}>
-                    <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.primary }}>Forgot Password?</Text>
-                  </TouchableOpacity>
-                </View>
-                <View style={[styles.inputWrapper, !!errorMsg && { borderColor: '#ef4444', borderWidth: 1.5 }]}>
-                  <Ionicons name="lock-closed-outline" size={20} color={errorMsg ? '#ef4444' : '#94a3b8'} style={styles.inputIcon} />
-                  <TextInput
-                    style={styles.input}
-                    placeholder="••••••••"
-                    placeholderTextColor="#94a3b8"
-                    secureTextEntry={!showPassword}
-                    value={password}
-                    onChangeText={(t) => { setPassword(t); setErrorMsg(''); setUnverifiedEmail(''); }}
-                    returnKeyType="done"
-                    onSubmitEditing={handleLogin}
-                    editable={!loading}
-                  />
-                  <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeBtn}>
-                    <Ionicons
-                      name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                      size={18}
-                      color="#94a3b8"
+                {/* Email Field */}
+                <View style={styles.inputContainer}>
+                  <Text style={styles.inputLabel}>EMAIL ADDRESS</Text>
+                  <View style={styles.inputWrapper}>
+                    <Ionicons name="mail-outline" size={20} color="#94a3b8" style={styles.inputIcon} />
+                    <TextInput
+                      style={styles.input}
+                      placeholder="staff@restaurant.com"
+                      placeholderTextColor="#94a3b8"
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      value={email}
+                      onFocus={() => setFocusField('email')}
+                      onBlur={() => setFocusField((prev) => (prev === 'email' ? 'idle' : prev))}
+                      onChangeText={(t) => { setEmail(t); setErrorMsg(''); setUnverifiedEmail(''); setSignedIn(false); }}
+                      returnKeyType="next"
+                      editable={!loading}
                     />
-                  </TouchableOpacity>
+                  </View>
+                </View>
+
+                {/* Password Field */}
+                <View style={styles.inputContainer}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <Text style={styles.inputLabel}>PASSWORD</Text>
+                    <TouchableOpacity onPress={() => { setForgotEmail(email); setForgotModalVisible(true); }}>
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.primary }}>Forgot Password?</Text>
+                    </TouchableOpacity>
+                  </View>
+                  <View style={[styles.inputWrapper, !!errorMsg && { borderColor: '#ef4444', borderWidth: 1.5 }]}>
+                    <Ionicons name="lock-closed-outline" size={20} color={errorMsg ? '#ef4444' : '#94a3b8'} style={styles.inputIcon} />
+                    <TextInput
+                      style={styles.input}
+                      placeholder="••••••••"
+                      placeholderTextColor="#94a3b8"
+                      secureTextEntry={!showPassword}
+                      value={password}
+                      onFocus={() => setFocusField('password')}
+                      onBlur={() => setFocusField((prev) => (prev === 'password' ? 'idle' : prev))}
+                      onChangeText={(t) => { setPassword(t); setErrorMsg(''); setUnverifiedEmail(''); setSignedIn(false); }}
+                      returnKeyType="done"
+                      onSubmitEditing={handleLogin}
+                      editable={!loading}
+                    />
+                    <TouchableOpacity onPress={() => { setShowPassword(!showPassword); setFocusField('password'); }} style={styles.eyeBtn}>
+                      <Ionicons
+                        name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                        size={18}
+                        color="#94a3b8"
+                      />
+                    </TouchableOpacity>
+                  </View>
                 </View>
               </View>
 
@@ -601,13 +621,12 @@ const styles = StyleSheet.create({
   },
   container: {
     flex: 1,
-    backgroundColor: '#f8fafc',
+    backgroundColor: '#d1fae5',
   },
   scrollInner: {
     flexGrow: 1,
-    paddingHorizontal: 24,
-    paddingVertical: 24,
-    justifyContent: 'center',
+    paddingBottom: 24,
+    backgroundColor: '#f8fafc',
     alignItems: 'center',
   },
   brandHeader: {
@@ -645,21 +664,25 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   card: {
-    width: '100%',
+    width: '92%',
+    maxWidth: 420,
+    marginTop: -12,
     backgroundColor: '#ffffff',
-    borderRadius: 20,
-    padding: 24,
+    borderRadius: 24,
+    padding: 22,
     elevation: 4,
     shadowColor: '#000',
     shadowOpacity: 0.08,
     shadowRadius: 16,
     borderWidth: 1,
-    borderColor: '#f1f5f9',
+    borderColor: '#e2e8f0',
+    zIndex: 20,
   },
   cardTitle: {
     fontSize: 22,
-    fontWeight: '700',
+    fontWeight: '800',
     color: '#0f172a',
+    marginBottom: 16,
   },
   cardSubtitle: {
     fontSize: 13,
