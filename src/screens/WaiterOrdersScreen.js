@@ -356,7 +356,13 @@ export default function WaiterOrdersScreen({ route }) {
               color={COLORS.textDark}
               style={{ marginRight: 6 }}
             />
-            <View><Text style={styles.tableName}>{tableName}</Text><Text style={{ fontSize: 11, fontWeight: '700', color: '#64748b' }}>#{getFormattedOrderId(item, profile?.restaurant_name || '')}</Text></View>
+            <View>
+              <Text style={styles.tableName}>{tableName}</Text>
+              <Text style={{ fontSize: 11, fontWeight: '700', color: '#64748b' }}>
+                #{getFormattedOrderId(item, profile?.restaurant_name || '')}
+                {(item.bill_number || item.kot_number) ? ` • ${item.bill_number || item.kot_number}` : ''}
+              </Text>
+            </View>
           </View>
 
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>

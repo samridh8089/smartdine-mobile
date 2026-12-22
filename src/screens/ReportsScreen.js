@@ -1,12 +1,15 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, RefreshControl,
-  ActivityIndicator, TouchableOpacity, TextInput, Modal, Linking,
+  ActivityIndicator, TouchableOpacity, TextInput, Modal, Linking, Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import * as FileSystem from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
 import { supabase } from '../lib/supabase';
-import { fetchWithAuth } from '../lib/apiClient';
+import { fetchWithAuth, getValidAccessToken } from '../lib/apiClient';
+import { CONFIG } from '../shared/config';
 import { COLORS, formatCurrency } from '../lib/theme';
 import { getAuthoritativeOrderTotal, parseCustomerDetailsFromOrder } from '../lib/orderUtils';
 
@@ -25,6 +28,10 @@ export default function ReportsScreen({ route }) {
   });
   const [customEndDate, setCustomEndDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [showCustomModal, setShowCustomModal] = useState(false);
+  const [showTaxPackModal, setShowTaxPackModal] = useState(false);
+  const [taxPackBusy, setTaxPackBusy] = useState(false);
+  const roleLower = String(profile?.role || '').toLowerCase();
+  const canExportTaxPack = roleLower === 'owner' || roleLower === 'manager' || roleLower === 'super_admin';
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -366,6 +373,73 @@ export default function ReportsScreen({ route }) {
       case 'monthly': return 'This Month';
       case 'custom': return `${customStartDate} to ${customEndDate}`;
       default: return 'Period';
+    }
+  };
+
+  const resolveMobileTaxBounds = (preset = 'current') => {
+    if (preset === 'fy2526') return { from: '2025-04-01', to: '2026-03-31' };
+    if (preset === 'fy2627') return { from: '2026-04-01', to: '2027-03-31' };
+    const now = new Date();
+    const todayStr = now.toISOString().split('T')[0];
+    if (timeRange === 'today') return { from: todayStr, to: todayStr };
+    if (timeRange === 'yesterday') {
+      const y = new Date(now);
+      y.setDate(y.getDate() - 1);
+      const yStr = y.toISOString().split('T')[0];
+      return { from: yStr, to: yStr };
+    }
+    if (timeRange === 'weekly') {
+      const w = new Date(now);
+      w.setDate(w.getDate() - 6);
+      return { from: w.toISOString().split('T')[0], to: todayStr };
+    }
+    if (timeRange === 'monthly') {
+      const mStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
+      return { from: mStart, to: todayStr };
+    }
+    return { from: customStartDate, to: customEndDate };
+  };
+
+  const handleDownloadMobileTaxPack = async (preset = 'current', format = 'zip') => {
+    if (!restaurantId || taxPackBusy) return;
+    setTaxPackBusy(true);
+    try {
+      const token = await getValidAccessToken();
+      if (!token) {
+        Alert.alert('Session Expired', 'Please sign in again to export tax records.');
+        return;
+      }
+      const { from, to } = resolveMobileTaxBounds(preset);
+      const baseUrl = (CONFIG.API_BASE_URL || 'https://www.cleverops.in').replace(/\/$/, '');
+      const url = `${baseUrl}/api/restaurant/tax-export?restaurantId=${encodeURIComponent(restaurantId)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&format=${encodeURIComponent(format)}`;
+      const ext = format === 'zip' ? 'zip' : 'csv';
+      const localPath = `${FileSystem.cacheDirectory}CleverOps_Tax_Pack_${from}_to_${to}.${ext}`;
+
+      const dlRes = await FileSystem.downloadAsync(url, localPath, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'x-staff-token': token,
+        },
+      });
+      if (!dlRes || dlRes.status !== 200) {
+        throw new Error(`Export failed with HTTP ${dlRes?.status || 'unknown'}`);
+      }
+
+      const canShare = await Sharing.isAvailableAsync();
+      if (!canShare) {
+        Alert.alert('Saved', `Tax pack saved at ${dlRes.uri}`);
+        return;
+      }
+      await Sharing.shareAsync(dlRes.uri, {
+        mimeType: format === 'zip' ? 'application/zip' : 'text/csv',
+        UTI: format === 'zip' ? 'public.zip-archive' : 'public.comma-separated-values-text',
+        dialogTitle: 'Share CA / Tax Scrutiny Pack',
+      });
+      setShowTaxPackModal(false);
+    } catch (err) {
+      Alert.alert('Export Failed', err?.message || 'Unable to generate CA Tax Scrutiny Pack.');
+    } finally {
+      setTaxPackBusy(false);
     }
   };
 
@@ -870,6 +944,29 @@ export default function ReportsScreen({ route }) {
               </View>
             )}
           </View>
+
+          {canExportTaxPack && (
+            <View style={[styles.card, { borderColor: '#a7f3d0', backgroundColor: '#ecfdf5' }]}>
+              <View style={[styles.cardHeaderRow, { justifyContent: 'space-between', marginBottom: 6 }]}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Ionicons name="shield-checkmark-outline" size={18} color="#047857" />
+                  <Text style={[styles.cardHeaderTitle, { color: '#065f46' }]}>CA / Tax Scrutiny Pack</Text>
+                </View>
+              </View>
+              <Text style={{ fontSize: 12, color: '#065f46', marginBottom: 12 }}>
+                Export Bill-Wise Sales (with Waiter &amp; Payment split), Daily Cash &amp; Bank Deposits, Cancelled/Modified Bills &amp; SHA-256 Manifest.
+              </Text>
+              <TouchableOpacity
+                style={[styles.modalSubmitBtn, { marginTop: 0, backgroundColor: '#059669' }]}
+                disabled={taxPackBusy}
+                onPress={() => setShowTaxPackModal(true)}
+              >
+                <Text style={styles.modalSubmitBtnText}>
+                  {taxPackBusy ? 'Preparing Tax Pack...' : 'Export / Share CA Tax Pack (.ZIP)'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
             </>
           )}
         </ScrollView>
@@ -935,6 +1032,45 @@ export default function ReportsScreen({ route }) {
               }}
             >
               <Text style={styles.modalSubmitBtnText}>Apply Date Range</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={showTaxPackModal} transparent animationType="fade" onRequestClose={() => setShowTaxPackModal(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>CA / Tax Scrutiny Pack (.ZIP)</Text>
+              <TouchableOpacity onPress={() => setShowTaxPackModal(false)}>
+                <Ionicons name="close" size={20} color="#64748b" />
+              </TouchableOpacity>
+            </View>
+            <Text style={{ fontSize: 12, color: '#475569', marginBottom: 12 }}>
+              Choose period to generate and share 4 GST/IT-ready CSV registers + SHA-256 checksum manifest:
+            </Text>
+            <TouchableOpacity
+              style={[styles.modalSubmitBtn, { marginTop: 0, backgroundColor: '#059669' }]}
+              disabled={taxPackBusy}
+              onPress={() => handleDownloadMobileTaxPack('current', 'zip')}
+            >
+              <Text style={styles.modalSubmitBtnText}>
+                {taxPackBusy ? 'Generating ZIP...' : `Share Current Range (${getRangeLabel()})`}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.modalSubmitBtn, { marginTop: 8, backgroundColor: '#0f172a' }]}
+              disabled={taxPackBusy}
+              onPress={() => handleDownloadMobileTaxPack('fy2526', 'zip')}
+            >
+              <Text style={styles.modalSubmitBtnText}>Share Full FY 2025-26 (.ZIP)</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.modalSubmitBtn, { marginTop: 8, backgroundColor: '#334155' }]}
+              disabled={taxPackBusy}
+              onPress={() => handleDownloadMobileTaxPack('fy2627', 'zip')}
+            >
+              <Text style={styles.modalSubmitBtnText}>Share Full FY 2026-27 (.ZIP)</Text>
             </TouchableOpacity>
           </View>
         </View>
