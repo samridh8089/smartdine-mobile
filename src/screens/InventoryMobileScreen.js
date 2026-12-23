@@ -21,6 +21,7 @@ import {
   scaleRecipeIngredients
 } from '../lib/portionScaling';
 import RecipeBulkPurchaseModal from '../components/RecipeBulkPurchaseModal';
+import { ProgressStripeButton } from '../components/SpringMotion';
 
 const INVENTORY_CATEGORIES = [
   'Vegetables & Produce',
@@ -2705,9 +2706,10 @@ export default function InventoryMobileScreen({ route, navigation }) {
               )}
 
               {/* Generate Action Button */}
-              <TouchableOpacity
+              <ProgressStripeButton
                 style={[styles.modalSubmitBtn, { backgroundColor: '#7c3aed' }]}
                 onPress={handleGenerateAiRecipe}
+                loading={aiGenerating}
                 disabled={aiGenerating}
               >
                 {aiGenerating ? (
@@ -2721,7 +2723,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
                     <Text style={styles.modalSubmitBtnText}>Generate Recipe with AI</Text>
                   </View>
                 )}
-              </TouchableOpacity>
+              </ProgressStripeButton>
 
               {/* AI Draft Preview Sheet */}
               {aiDraftRecipe && (

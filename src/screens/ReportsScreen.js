@@ -12,6 +12,7 @@ import { fetchWithAuth, getValidAccessToken } from '../lib/apiClient';
 import { CONFIG } from '../shared/config';
 import { COLORS, formatCurrency } from '../lib/theme';
 import { getAuthoritativeOrderTotal, parseCustomerDetailsFromOrder } from '../lib/orderUtils';
+import { GlidingTabPill } from '../components/SpringMotion';
 
 export default function ReportsScreen({ route }) {
   const profile = route?.params?.profile ?? {};
@@ -448,38 +449,20 @@ export default function ReportsScreen({ route }) {
       <View style={styles.header}>
         <Text style={[styles.title, { marginBottom: 8 }]}>Reports &amp; Analytics</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }} contentContainerStyle={{ paddingHorizontal: 16 }}>
-          <View style={styles.sectionTogglePill}>
-            <TouchableOpacity
-              onPress={() => setReportTab('all')}
-              style={[styles.sectionToggleBtn, reportTab === 'all' && styles.sectionToggleBtnActive]}
-            >
-              <Text style={[styles.sectionToggleText, reportTab === 'all' && styles.sectionToggleTextActive]}>All</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => setReportTab('customers')}
-              style={[styles.sectionToggleBtn, reportTab === 'customers' && styles.sectionToggleBtnActive]}
-            >
-              <Text style={[styles.sectionToggleText, reportTab === 'customers' && styles.sectionToggleTextActive]}>
-                Customers ({metrics.customerSummary?.totalCustomers || 0})
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => setReportTab('reviews')}
-              style={[styles.sectionToggleBtn, reportTab === 'reviews' && styles.sectionToggleBtnActive]}
-            >
-              <Text style={[styles.sectionToggleText, reportTab === 'reviews' && styles.sectionToggleTextActive]}>
-                Reviews{(reviewsSummary?.negativeCount || 0) > 0 ? ` (${reviewsSummary.negativeCount}!)` : ''}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => setReportTab('borzo')}
-              style={[styles.sectionToggleBtn, reportTab === 'borzo' && styles.sectionToggleBtnActive]}
-            >
-              <Text style={[styles.sectionToggleText, reportTab === 'borzo' && styles.sectionToggleTextActive]}>
-                Borzo ({borzoLedger.summary?.totalDispatches || 0})
-              </Text>
-            </TouchableOpacity>
-          </View>
+          <GlidingTabPill
+            activeKey={reportTab}
+            onSelect={setReportTab}
+            containerStyle={styles.sectionTogglePill}
+            tabStyle={styles.sectionToggleBtn}
+            textStyle={styles.sectionToggleText}
+            activeTextStyle={styles.sectionToggleTextActive}
+            items={[
+              { key: 'all', label: 'All' },
+              { key: 'customers', label: `Customers (${metrics.customerSummary?.totalCustomers || 0})` },
+              { key: 'reviews', label: `Reviews${(reviewsSummary?.negativeCount || 0) > 0 ? ` (${reviewsSummary.negativeCount}!)` : ''}` },
+              { key: 'borzo', label: `Borzo (${borzoLedger.summary?.totalDispatches || 0})` },
+            ]}
+          />
         </ScrollView>
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rangeScroll}>

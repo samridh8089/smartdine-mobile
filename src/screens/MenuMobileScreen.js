@@ -13,6 +13,7 @@ import { supabase } from '../lib/supabase';
 import { fetchWithAuth } from '../lib/apiClient';
 import { CONFIG } from '../shared/config';
 import { COLORS, FONTS, RADIUS, SHADOWS, formatCurrency } from '../lib/theme';
+import { SquashSwitch } from '../components/SpringMotion';
 
 const MOBILE_IMAGE_STATUS_CACHE = new Map();
 
@@ -1218,12 +1219,11 @@ export default function MenuMobileScreen({ route, navigation }) {
                   {isUpdating ? (
                     <ActivityIndicator size="small" color={COLORS.primary} />
                   ) : (
-                    <Switch
+                    <SquashSwitch
                       value={item.is_available !== false}
                       onValueChange={() => toggleItemAvailability(item)}
-                      trackColor={{ false: '#e2e8f0', true: '#a7f3d0' }}
-                      thumbColor={item.is_available !== false ? COLORS.primary : '#94a3b8'}
-                      style={{ transform: [{ scaleX: 0.85 }, { scaleY: 0.85 }] }}
+                      activeColor={COLORS.primary}
+                      inactiveColor="#cbd5e1"
                     />
                   )}
                 </View>

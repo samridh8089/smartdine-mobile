@@ -20,6 +20,7 @@ import {
 import { fetchTableAssignments } from '../lib/tableAssignments';
 import { getTodayDateString, getDayRangeInTimezone } from '../lib/timestamp';
 import { mobileCache } from '../lib/mobileCache';
+import { GlidingTabPill } from '../components/SpringMotion';
 
 const ORDER_STATUSES = ['all', 'new', 'accepted', 'preparing', 'ready', 'served', 'completed', 'paid', 'cancelled'];
 const PENDING_OWNER_ORDERS_KEY = '@smartdine_owner_pending_orders';
@@ -1188,26 +1189,21 @@ export default function OrdersScreen({ route }) {
         <Text style={styles.title}>Live Orders</Text>
 
         {/* Tab Switcher */}
-        <View style={styles.tabContainer}>
-          <TouchableOpacity
-            style={[styles.tabBtn, tab === 'orders' && styles.tabBtnActive]}
-            onPress={() => setTab('orders')}
-          >
-            <Text style={[styles.tabText, tab === 'orders' && styles.tabTextActive]}>
-              Orders ({filteredOrders.length})
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.tabBtn, tab === 'calls' && styles.tabBtnActive]}
-            onPress={() => setTab('calls')}
-          >
-            <Text style={[styles.tabText, tab === 'calls' && styles.tabTextActive]}>
-              Calls {filteredCalls.length > 0 ? `(${filteredCalls.length})` : ''}
-            </Text>
-            {filteredCalls.length > 0 && <View style={styles.callDot} />}
-          </TouchableOpacity>
-        </View>
+        <GlidingTabPill
+          activeKey={tab}
+          onSelect={setTab}
+          containerStyle={styles.tabContainer}
+          tabStyle={styles.tabBtn}
+          textStyle={styles.tabText}
+          activeTextStyle={styles.tabTextActive}
+          items={[
+            { key: 'orders', label: `Orders (${filteredOrders.length})` },
+            { key: 'calls', label: `Calls ${filteredCalls.length > 0 ? `(${filteredCalls.length})` : ''}` },
+          ]}
+          renderAccessory={(item) =>
+            item.key === 'calls' && filteredCalls.length > 0 ? <View style={styles.callDot} /> : null
+          }
+        />
       </View>
 
       {/* My Assigned Tables Banner for Waiters */}
