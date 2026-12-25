@@ -98,7 +98,8 @@ export default function KitchenScreen({ route }) {
         .select('id, order_id, batch_number, status, special_instructions, created_at, accepted_at, preparing_at, ready_at, served_at, accepted_by, preparing_by, ready_by, served_by, order_items(id, menu_item_name, price, quantity, notes), orders!inner(id, table_name, order_type, payment_status, restaurant_id, status, special_instructions)')
         .eq('orders.restaurant_id', restaurantId)
         .not('status', 'in', '(served,completed,cancelled)')
-        .order('created_at', { ascending: true });
+        .order('created_at', { ascending: true })
+        .limit(200);
 
       if (reqSeq !== loadSeqRef.current) {
         return;

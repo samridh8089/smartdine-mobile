@@ -708,6 +708,19 @@ export default function AccountScreen({ route }) {
             <Text style={styles.sectionTitle}>CUSTOMER RETENTION & REWARDS</Text>
             <TouchableOpacity
               style={styles.menuItem}
+              onPress={() => navigation.navigate('DirectCustomer', { profile })}
+            >
+              <View style={[styles.menuIconBg, { backgroundColor: '#ecfdf5' }]}>
+                <Ionicons name="megaphone-outline" size={20} color={COLORS.primary} />
+              </View>
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.menuItemText}>Direct Customer</Text>
+                <Text style={styles.menuItemSub}>0% commission link, wallet &amp; WhatsApp</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.menuItem}
               onPress={openRewardModal}
             >
               <View style={[styles.menuIconBg, { backgroundColor: '#ecfdf5' }]}>

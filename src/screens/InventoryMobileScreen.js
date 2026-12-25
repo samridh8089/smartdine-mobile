@@ -1119,7 +1119,8 @@ export default function InventoryMobileScreen({ route, navigation }) {
     }
   };
 
-  const handleGenerateAiRecipe = async () => {
+  const handleGenerateAiRecipe = async (walletBillingConfirmedArg = false) => {
+    const walletBillingConfirmed = walletBillingConfirmedArg === true;
     const dish = (aiRecipeDishName || selectedMenuItemForRecipe?.name || '').trim();
     if (!dish && !aiRecipeImageBase64) {
       Alert.alert('Input Required', 'Please enter a dish name or capture a recipe photo.');
@@ -1136,15 +1137,56 @@ export default function InventoryMobileScreen({ route, navigation }) {
         language: aiRecipeLang,
         targetServingSize: aiTargetServingSize.trim() || undefined,
         restaurantId,
-        accessToken
+        accessToken,
+        apiBaseUrl: API_BASE_URL,
+        walletBillingConfirmed,
+        requestId: `req_mob_rec_${Date.now()}`
       });
 
       if (!data || !data.success || !Array.isArray(data.ingredients)) {
         throw new Error('Failed to generate structured recipe.');
       }
 
+      if (data.billingMode === 'wallet') {
+        Alert.alert(
+          'Wallet Charged',
+          `₹${Number(data.walletCharged ?? 5).toFixed(2)} deducted from Wallet.\nRemaining Balance: ₹${Number(data.walletBalanceAfter ?? 0).toFixed(2)}`
+        );
+      }
+
       setAiDraftRecipe(data);
     } catch (err) {
+      if (err?.status === 402 && err?.code === 'WALLET_CONSENT_REQUIRED') {
+        Alert.alert(
+          'Use Wallet for AI Recipe',
+          `${err.message || 'Monthly AI Recipe credits used up.'}\n\nFee: ₹${Number(err.details?.feeAmount ?? 5).toFixed(2)}\nWallet Balance: ₹${Number(err.details?.walletBalance ?? 0).toFixed(2)}`,
+          [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: `Confirm ₹${Number(err.details?.feeAmount ?? 5).toFixed(0)}`,
+              onPress: () => handleGenerateAiRecipe(true)
+            }
+          ]
+        );
+        return;
+      }
+      if (err?.status === 402 && err?.code === 'INSUFFICIENT_WALLET_BALANCE') {
+        Alert.alert(
+          'Insufficient Wallet Balance',
+          `${err.message || 'Please add funds to your wallet.'}\n\nRequired: ₹${Number(err.details?.required ?? 5).toFixed(2)}\nAvailable: ₹${Number(err.details?.walletBalance ?? 0).toFixed(2)}`,
+          [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Recharge Wallet',
+              onPress: () => {
+                setShowAiModal(false);
+                navigation?.navigate?.('Reports', { profile, initialSection: 'borzo' });
+              }
+            }
+          ]
+        );
+        return;
+      }
       console.log('[AI Generation Error]:', err?.message);
       Alert.alert('AI Generation Error', err?.message || 'Could not generate recipe with AI.');
     } finally {
@@ -1783,8 +1825,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
           {filteredItems.length === 0 ? (
             <View style={styles.centerBox}>
               <MaterialCommunityIcons name="package-variant-closed" size={48} color="#94a3b8" />
-              <Text style={styles.emptyTitle}>No Inventory Items Found</Text>
-              <Text style={styles.emptySub}>Tap "Add Item" above to register raw materials and ingredients.</Text>
+              <Text style={styles.emptyTitle}>No Items</Text>
             </View>
           ) : (
             <FlatList
@@ -1800,8 +1841,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
         transactions.length === 0 ? (
           <View style={styles.centerBox}>
             <MaterialCommunityIcons name="history" size={48} color="#94a3b8" />
-            <Text style={styles.emptyTitle}>No Transaction History</Text>
-            <Text style={styles.emptySub}>Stock ins, waste logs, and sales will appear here.</Text>
+            <Text style={styles.emptyTitle}>No History</Text>
           </View>
         ) : (
           <FlatList
@@ -1839,8 +1879,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
           ListEmptyComponent={
             <View style={styles.centerBox}>
               <MaterialCommunityIcons name="chef-hat" size={48} color="#94a3b8" />
-              <Text style={styles.emptyTitle}>No Menu Dishes Found</Text>
-              <Text style={styles.emptySub}>Create dishes in Menu Management first, then configure recipes.</Text>
+              <Text style={styles.emptyTitle}>No Dishes Found</Text>
             </View>
           }
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadInventoryData(); }} />}
@@ -2708,7 +2747,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
               {/* Generate Action Button */}
               <ProgressStripeButton
                 style={[styles.modalSubmitBtn, { backgroundColor: '#7c3aed' }]}
-                onPress={handleGenerateAiRecipe}
+                onPress={() => handleGenerateAiRecipe(false)}
                 loading={aiGenerating}
                 disabled={aiGenerating}
               >

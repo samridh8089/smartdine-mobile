@@ -47,10 +47,16 @@ export default function ReportsScreen({ route }) {
       cancelledDispatches: 0,
       totalCustomerFeeCollected: 0,
       totalBorzoWalletDeducted: 0,
+      totalMaintenanceFee: 0,
+      totalWalletDeducted: 0,
       netDeliveryMargin: 0,
     },
     rows: [],
   });
+  const [walletContext, setWalletContext] = useState(null);
+  const [walletTransactions, setWalletTransactions] = useState([]);
+  const [customRechargeText, setCustomRechargeText] = useState('500');
+  const [rechargingWallet, setRechargingWallet] = useState(false);
 
   const [metrics, setMetrics] = useState({
     totalRevenue: 0,
@@ -80,6 +86,8 @@ export default function ReportsScreen({ route }) {
   useEffect(() => {
     if (route?.params?.initialSection === 'customers') {
       setReportTab('customers');
+    } else if (route?.params?.initialSection === 'borzo' || route?.params?.initialSection === 'wallet') {
+      setReportTab('borzo');
     } else if (route?.params?.initialSection === 'all') {
       setReportTab('all');
     }
@@ -319,9 +327,12 @@ export default function ReportsScreen({ route }) {
           new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(dt);
         const startStr = timeRange === 'custom' ? customStartDate : toIstDateStr(fromDate);
         const endStr = timeRange === 'custom' ? customEndDate : toIstDateStr(toDate);
-        const borzoRes = await fetchWithAuth(
-          `/api/delivery/borzo-ledger?restaurantId=${encodeURIComponent(restaurantId)}&startDate=${encodeURIComponent(startStr)}&endDate=${encodeURIComponent(endStr)}`
-        );
+        const [borzoRes, walletRes] = await Promise.all([
+          fetchWithAuth(
+            `/api/delivery/borzo-ledger?restaurantId=${encodeURIComponent(restaurantId)}&startDate=${encodeURIComponent(startStr)}&endDate=${encodeURIComponent(endStr)}`
+          ),
+          fetchWithAuth(`/api/wallet?restaurantId=${encodeURIComponent(restaurantId)}&limit=30`),
+        ]);
         if (borzoRes?.ok) {
           const borzoJson = await borzoRes.json().catch(() => ({}));
           if (borzoJson?.success) {
@@ -333,10 +344,20 @@ export default function ReportsScreen({ route }) {
                 cancelledDispatches: 0,
                 totalCustomerFeeCollected: 0,
                 totalBorzoWalletDeducted: 0,
+                totalMaintenanceFee: 0,
+                totalWalletDeducted: 0,
                 netDeliveryMargin: 0,
               },
               rows: Array.isArray(borzoJson.rows) ? borzoJson.rows : [],
             });
+            if (borzoJson.wallet) setWalletContext(borzoJson.wallet);
+          }
+        }
+        if (walletRes?.ok) {
+          const walletJson = await walletRes.json().catch(() => ({}));
+          if (walletJson?.success) {
+            if (walletJson.wallet) setWalletContext(walletJson.wallet);
+            setWalletTransactions(Array.isArray(walletJson.transactions) ? walletJson.transactions : []);
           }
         }
       } catch (_) {}
@@ -353,6 +374,64 @@ export default function ReportsScreen({ route }) {
   useEffect(() => {
     loadReportData();
   }, [loadReportData]);
+
+  useEffect(() => {
+    if (!restaurantId) return;
+    const channel = supabase
+      .channel(`mobile_wallet_${restaurantId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'restaurant_wallets', filter: `restaurant_id=eq.${restaurantId}` },
+        () => { loadReportData(); }
+      )
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [restaurantId, loadReportData]);
+
+  const handleMobileWalletRecharge = async (amountOverride) => {
+    const amt = Number(amountOverride ?? customRechargeText);
+    if (!restaurantId || !Number.isFinite(amt) || amt < 10 || amt > 100000) {
+      Alert.alert('Invalid Amount', 'Please enter a recharge amount between ₹10 and ₹1,00,000.');
+      return;
+    }
+    setRechargingWallet(true);
+    try {
+      const res = await fetchWithAuth('/api/wallet/recharge/create-order', {
+        method: 'POST',
+        body: JSON.stringify({ restaurantId, amountInr: amt }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res?.ok || !data?.orderId) {
+        throw new Error(data?.message || data?.error || 'Could not initialize wallet recharge.');
+      }
+      if (data.sandbox) {
+        const verRes = await fetchWithAuth('/api/wallet/recharge/verify', {
+          method: 'POST',
+          body: JSON.stringify({
+            restaurantId,
+            amountInr: amt,
+            razorpay_order_id: data.orderId,
+            razorpay_payment_id: `pay_wallet_sandbox_${Date.now()}`,
+            razorpay_signature: 'sandbox_verified',
+          }),
+        });
+        const verData = await verRes.json().catch(() => ({}));
+        if (!verRes?.ok || !verData?.success) {
+          throw new Error(verData?.message || 'Sandbox recharge failed');
+        }
+        Alert.alert('Wallet Recharged', `₹${amt} credited (Sandbox). New balance: ${formatCurrency(verData.balance || 0)}`);
+        await loadReportData();
+        return;
+      }
+      const baseUrl = (CONFIG.API_BASE_URL || 'https://www.cleverops.in').replace(/\/$/, '');
+      const checkoutUrl = `${baseUrl}/checkout?flow=wallet_recharge&orderId=${encodeURIComponent(data.orderId)}&amount=${encodeURIComponent(amt)}&restaurantId=${encodeURIComponent(restaurantId)}&keyId=${encodeURIComponent(data.keyId || '')}&restaurantName=${encodeURIComponent(profile?.restaurant_name || 'Restaurant')}`;
+      await Linking.openURL(checkoutUrl);
+    } catch (err) {
+      Alert.alert('Recharge Error', err?.message || 'Failed to launch Razorpay wallet recharge.');
+    } finally {
+      setRechargingWallet(false);
+    }
+  };
 
   const filteredCustomers = useMemo(() => {
     const q = customerSearch.trim().toLowerCase();
@@ -509,12 +588,76 @@ export default function ReportsScreen({ route }) {
         >
           {reportTab === 'borzo' ? (
             <View>
+              {/* Prepaid Service Wallet Summary + Recharge */}
+              <View style={[styles.card, { borderColor: '#a7f3d0', borderWidth: 1, marginBottom: 14 }]}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                  <View>
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: '#047857', textTransform: 'uppercase' }}>
+                      Wallet
+                    </Text>
+                    <Text style={{ fontSize: 24, fontWeight: '900', color: '#0f172a', marginTop: 2 }}>
+                      {formatCurrency(walletContext?.balance ?? 0)}
+                    </Text>
+                    <Text style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                      Delivery: ₹{walletContext?.maintenanceFee ?? 10} · Menu: ₹{walletContext?.aiMenuScanFee ?? 10} · Recipe: ₹{walletContext?.aiRecipeFee ?? 5}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => handleMobileWalletRecharge()}
+                    disabled={rechargingWallet}
+                    style={{ backgroundColor: '#059669', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10 }}
+                  >
+                    <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>
+                      {rechargingWallet ? 'Opening...' : 'Add Money'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                  {(walletContext?.rechargePresets || [200, 500, 1000, 2500]).slice(0, 4).map((preset) => (
+                    <TouchableOpacity
+                      key={preset}
+                      onPress={() => setCustomRechargeText(String(preset))}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        borderRadius: 8,
+                        borderWidth: 1,
+                        borderColor: Number(customRechargeText) === preset ? '#059669' : '#cbd5e1',
+                        backgroundColor: Number(customRechargeText) === preset ? '#ecfdf5' : '#f8fafc',
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: Number(customRechargeText) === preset ? '#047857' : '#334155' }}>
+                        ₹{preset}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                  <TextInput
+                    value={customRechargeText}
+                    onChangeText={setCustomRechargeText}
+                    keyboardType="numeric"
+                    placeholder="Amount"
+                    style={{
+                      minWidth: 76,
+                      paddingHorizontal: 10,
+                      paddingVertical: 4,
+                      borderRadius: 8,
+                      borderWidth: 1,
+                      borderColor: '#cbd5e1',
+                      backgroundColor: '#fff',
+                      fontSize: 12,
+                      fontWeight: '700',
+                    }}
+                  />
+                </View>
+              </View>
+
               <Text style={styles.sectionTitle}>Borzo Courier Wallet Ledger ({getRangeLabel()})</Text>
               <View style={styles.grid}>
                 <View style={styles.metricTile}>
                   <Text style={styles.metricTileValue}>{borzoLedger.summary?.totalDispatches || 0}</Text>
                   <Text style={styles.metricTileLabel}>
-                    Borzo Orders ({borzoLedger.summary?.cancelledDispatches || 0} Cancelled ₹0)
+                    Borzo Orders ({borzoLedger.summary?.cancelledDispatches || 0} Cancelled)
                   </Text>
                 </View>
                 <View style={styles.metricTile}>
@@ -525,9 +668,11 @@ export default function ReportsScreen({ route }) {
                 </View>
                 <View style={styles.metricTile}>
                   <Text style={styles.metricTileValue}>
-                    {formatCurrency(borzoLedger.summary?.totalBorzoWalletDeducted || 0)}
+                    {formatCurrency(borzoLedger.summary?.totalWalletDeducted ?? borzoLedger.summary?.totalBorzoWalletDeducted ?? 0)}
                   </Text>
-                  <Text style={styles.metricTileLabel}>Borzo Wallet Cost</Text>
+                  <Text style={styles.metricTileLabel}>
+                    Borzo Wallet Cost ({formatCurrency(borzoLedger.summary?.totalBorzoWalletDeducted || 0)} + Platform Fee {formatCurrency(borzoLedger.summary?.totalMaintenanceFee || 0)})
+                  </Text>
                 </View>
                 <View style={styles.metricTile}>
                   <Text
@@ -556,7 +701,7 @@ export default function ReportsScreen({ route }) {
                   <View key={row.id} style={[styles.listRow, { flexDirection: 'column', alignItems: 'stretch' }]}>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                       <Text style={{ fontSize: 13, fontWeight: '800', color: '#0f172a' }}>
-                        {row.orderNumber} · Borzo #{row.borzoOrderId || '—'}
+                        {row.orderNumber} · {row.provider === 'shiprocket_quick' ? (row.courierPartnerName || 'Shiprocket') : 'Borzo'} #{row.borzoOrderId || '—'}
                       </Text>
                       <Text
                         style={{
@@ -565,12 +710,12 @@ export default function ReportsScreen({ route }) {
                           color: row.isCancelled ? '#dc2626' : row.isDelivered ? '#059669' : '#d97706',
                         }}
                       >
-                        {row.isCancelled ? 'CANCELLED (₹0)' : String(row.deliveryStatus || '').toUpperCase()}
+                        {row.isCancelled ? 'CANCELLED' : String(row.deliveryStatus || '').toUpperCase()}
                       </Text>
                     </View>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 }}>
                       <Text style={styles.topSubtext}>
-                        Cust: {formatCurrency(row.customerPaidFee)} · Borzo: {formatCurrency(row.borzoWalletDeducted)}
+                        Cust: {formatCurrency(row.customerPaidFee)} · {row.provider === 'shiprocket_quick' ? 'Shiprocket' : 'Borzo'}: {formatCurrency(row.borzoWalletDeducted ?? 0)} + Fee: {formatCurrency(row.isCancelled ? 0 : (row.maintenanceFee ?? 0))} = {formatCurrency(row.totalWalletDeducted ?? row.borzoWalletDeducted ?? 0)}
                         {row.distanceKm ? ` · ${row.distanceKm} km` : ''}
                       </Text>
                       <Text

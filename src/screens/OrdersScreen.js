@@ -3,7 +3,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
   ActivityIndicator, ScrollView, RefreshControl, Platform,
-  Alert, TextInput, Modal, Vibration,
+  Alert, TextInput, Modal, Vibration, Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialIcons } from '@expo/vector-icons';
@@ -94,6 +94,12 @@ export default function OrdersScreen({ route }) {
   const [refundProcessing, setRefundProcessing] = useState(false);
   const [reconcilingRazorpayId, setReconcilingRazorpayId] = useState(null);
   const [dishReviews, setDishReviews] = useState([]);
+  const [deliveryStatusState, setDeliveryStatusState] = useState(null);
+  const [deliveryDispatchLoading, setDeliveryDispatchLoading] = useState(false);
+  const [waRiderName, setWaRiderName] = useState('');
+  const [waRiderPhone, setWaRiderPhone] = useState('');
+  const [showWaRiderBox, setShowWaRiderBox] = useState(false);
+  const [lastWaMagicUrl, setLastWaMagicUrl] = useState(null);
 
   // ─── 2. useRef Declarations ───────────────────────────────────────────
   const selectedDateRef = useRef(selectedDate);
@@ -237,10 +243,107 @@ export default function OrdersScreen({ route }) {
     }, 250);
   }, [loadOrders]);
 
+  const loadDeliveryStatusForOrder = useCallback(async (order) => {
+    if (!order?.id || !restaurantId) return;
+    const orderTypeLower = String(order.order_type || '').toLowerCase().trim();
+    const notesStr = `${String(order.takeaway_notes || '')} ${String(order.special_instructions || '')}`;
+    const isDeliv =
+      orderTypeLower === 'delivery' ||
+      String(order.table_name || '').toLowerCase().includes('delivery') ||
+      notesStr.includes('[DELIVERY]');
+    if (!isDeliv) {
+      setDeliveryStatusState(null);
+      return;
+    }
+    try {
+      const res = await fetchWithAuth(
+        `/api/delivery/status?orderId=${encodeURIComponent(order.id)}&restaurantId=${encodeURIComponent(restaurantId)}`
+      );
+      if (res?.ok) {
+        const json = await res.json();
+        setDeliveryStatusState(json);
+      }
+    } catch (_) {}
+  }, [restaurantId]);
+
+  const handleMobileSendWaRiderLink = useCallback(async (order) => {
+    const cleanPhone = String(waRiderPhone || '').replace(/\D/g, '').slice(-10);
+    if (!waRiderName.trim()) {
+      Alert.alert('Rider Name Required', 'Please enter the local delivery boy name.');
+      return;
+    }
+    if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+      Alert.alert('Invalid Mobile', 'Enter a valid 10-digit WhatsApp mobile number.');
+      return;
+    }
+    setDeliveryDispatchLoading(true);
+    try {
+      const res = await fetchWithAuth('/api/delivery/rider-link/create', {
+        method: 'POST',
+        body: JSON.stringify({
+          orderId: order.id,
+          restaurantId,
+          riderName: waRiderName.trim(),
+          riderPhone: cleanPhone,
+        }),
+      });
+      const json = await res.json();
+      if (!res?.ok || !json?.success) {
+        throw new Error(json?.message || 'Failed to generate WhatsApp link');
+      }
+      setLastWaMagicUrl(json.waMeUrl || json.magicUrl);
+      setShowWaRiderBox(false);
+      await loadDeliveryStatusForOrder(order);
+      if (json.waMeUrl) {
+        Linking.openURL(json.waMeUrl).catch(() => {});
+      }
+    } catch (err) {
+      Alert.alert('Error', err?.message || 'Could not generate WhatsApp rider link');
+    } finally {
+      setDeliveryDispatchLoading(false);
+    }
+  }, [loadDeliveryStatusForOrder, restaurantId, waRiderName, waRiderPhone]);
+
+  const handleMobileAutoCourier = useCallback(async (order) => {
+    setDeliveryDispatchLoading(true);
+    try {
+      const res = await fetchWithAuth('/api/delivery/dispatch', {
+        method: 'POST',
+        body: JSON.stringify({
+          orderId: order.id,
+          restaurantId,
+          providerType: 'borzo',
+          orderAmount: getAuthoritativeOrderTotal(order),
+        }),
+      });
+      const json = await res.json();
+      if (!res?.ok || !json?.success) {
+        throw new Error(json?.message || 'Courier dispatch failed');
+      }
+      Alert.alert('Courier Dispatched', json.dispatch?.courierPartnerName || '3rd-party courier requested!');
+      await loadDeliveryStatusForOrder(order);
+      loadOrders();
+    } catch (err) {
+      Alert.alert('Courier Error', err?.message || 'Unable to request courier');
+    } finally {
+      setDeliveryDispatchLoading(false);
+    }
+  }, [loadDeliveryStatusForOrder, loadOrders, restaurantId]);
+
   // ─── 4. useEffect Declarations ────────────────────────────────────────
   useEffect(() => {
     selectedDateRef.current = selectedDate;
   }, [selectedDate]);
+
+  useEffect(() => {
+    setLastWaMagicUrl(null);
+    setShowWaRiderBox(false);
+    if (selectedOrder?.id) {
+      loadDeliveryStatusForOrder(selectedOrder);
+    } else {
+      setDeliveryStatusState(null);
+    }
+  }, [selectedOrder?.id, loadDeliveryStatusForOrder]);
 
   useEffect(() => {
     async function fetchMissingRestaurantId() {
@@ -1471,7 +1574,7 @@ export default function OrdersScreen({ route }) {
                       .replace(/CASH_COLLECTED_BY:\s*[^|\[]+/gi, '')
                       .replace(/CASH_HANDED_OVER[^|]*/gi, '')
                       .replace(/PAYMENT(?:_METHOD)?:\s*[^|]+/gi, '')
-                      .replace(/(?:CUSTOMER|PHONE|ADDRESS|ARRIVAL|GPS|DELIVERY_FEE|COURIER_FEE|DISTANCE_KM|DISTANCE_SRC|DISPATCH_STATUS|RIDER|RIDER_PHONE|RIDER_ID|DEPARTED_AT):\s*[^|]+/gi, '')
+                      .replace(/(?:CUSTOMER|PHONE|ADDRESS|ARRIVAL|GPS|DELIVERY_FEE|COURIER_FEE|MAINTENANCE_FEE|WALLET_TOTAL|DISTANCE_KM|DISTANCE_SRC|DISPATCH_STATUS|RIDER|RIDER_PHONE|RIDER_ID|DEPARTED_AT):\s*[^|]+/gi, '')
                       .replace(/(?:NOTES?):\s*/gi, '')
                       .replace(/^[|\s]+|[|\s]+$/g, '')
                       .trim();
@@ -1698,6 +1801,139 @@ export default function OrdersScreen({ route }) {
                         ) : null}
                       </View>
                     ))}
+                  </View>
+                );
+              })()}
+
+              {(() => {
+                const orderTypeLower = String(selectedOrder?.order_type || '').toLowerCase().trim();
+                const notesStr = `${String(selectedOrder?.takeaway_notes || '')} ${String(selectedOrder?.special_instructions || '')}`;
+                const isDeliv =
+                  orderTypeLower === 'delivery' ||
+                  String(selectedOrder?.table_name || '').toLowerCase().includes('delivery') ||
+                  notesStr.includes('[DELIVERY]');
+                if (!isDeliv || selectedOrder?.status === 'cancelled') return null;
+
+                const dInfo = deliveryStatusState?.dispatch;
+                const thirdPartyAvail = deliveryStatusState?.thirdPartyAvailable !== false;
+                const availableRidersList = Array.isArray(deliveryStatusState?.availableRiders)
+                  ? deliveryStatusState.availableRiders
+                  : [];
+
+                return (
+                  <View style={{ backgroundColor: '#f8fafc', borderColor: '#e2e8f0', borderWidth: 1, borderRadius: 12, padding: 12, marginBottom: 10 }}>
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: '#475569', textTransform: 'uppercase', marginBottom: 6 }}>
+                      Delivery Dispatch &amp; Rider Link
+                    </Text>
+
+                    {dInfo ? (
+                      <View style={{ gap: 4 }}>
+                        <Text style={{ fontSize: 13, fontWeight: '800', color: '#0f172a' }}>
+                          {dInfo.courierPartnerName || (dInfo.provider === 'borzo' ? 'Borzo' : dInfo.provider === 'shiprocket_quick' ? 'Shiprocket' : 'In-House / Local')} · {String(dInfo.status || '').toUpperCase()}
+                        </Text>
+                        {!!dInfo.riderName && (
+                          <Text style={{ fontSize: 12, color: '#334155', fontWeight: '600' }}>
+                            Rider: {dInfo.riderName} {dInfo.riderPhone ? `(${dInfo.riderPhone})` : ''}
+                          </Text>
+                        )}
+                        {!!(lastWaMagicUrl || dInfo.trackingUrl) && (
+                          <TouchableOpacity
+                            style={{ marginTop: 6, backgroundColor: '#059669', borderRadius: 8, paddingVertical: 8, alignItems: 'center' }}
+                            onPress={() => Linking.openURL(lastWaMagicUrl || dInfo.trackingUrl).catch(() => {})}
+                          >
+                            <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>
+                              {lastWaMagicUrl ? 'Open WhatsApp Rider Chat' : 'Open Live Tracking / Rider Link'}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    ) : (
+                      <View style={{ gap: 8 }}>
+                        {!thirdPartyAvail ? (
+                          <View style={{ backgroundColor: '#fffbeb', borderColor: '#fde68a', borderWidth: 1, borderRadius: 8, padding: 8 }}>
+                            <Text style={{ fontSize: 11, fontWeight: '700', color: '#b45309' }}>
+                              Only own riders available in your city.
+                            </Text>
+                          </View>
+                        ) : (
+                          <TouchableOpacity
+                            disabled={deliveryDispatchLoading || !isOrderPaymentSettled(selectedOrder.payment_status)}
+                            style={{
+                              backgroundColor: isOrderPaymentSettled(selectedOrder.payment_status) ? '#0f172a' : '#94a3b8',
+                              borderRadius: 10,
+                              paddingVertical: 10,
+                              alignItems: 'center',
+                            }}
+                            onPress={() => handleMobileAutoCourier(selectedOrder)}
+                          >
+                            <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>
+                              {deliveryDispatchLoading
+                                ? 'Finding Rider...'
+                                : isOrderPaymentSettled(selectedOrder.payment_status)
+                                ? 'Send via Courier'
+                                : 'COD uses Own Rider below'}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+
+                        {availableRidersList.length > 0 && (
+                          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 2 }}>
+                            {availableRidersList.map((r) => (
+                              <TouchableOpacity
+                                key={r.riderId || r.riderName}
+                                onPress={() => {
+                                  if (r.isLocalRider) {
+                                    setWaRiderName(r.riderName.replace(/\s*\(Local\s*\/\s*WhatsApp\)/i, '').trim());
+                                    setWaRiderPhone(r.riderPhone || '');
+                                    setShowWaRiderBox(true);
+                                  } else {
+                                    setWaRiderName(r.riderName || '');
+                                    setWaRiderPhone(r.riderPhone || '');
+                                  }
+                                }}
+                                style={{ backgroundColor: '#ffffff', borderColor: '#cbd5e1', borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, marginRight: 6 }}
+                              >
+                                <Text style={{ fontSize: 11, fontWeight: '700', color: '#0f172a' }}>{r.riderName}</Text>
+                              </TouchableOpacity>
+                            ))}
+                          </ScrollView>
+                        )}
+
+                        <TouchableOpacity onPress={() => setShowWaRiderBox((p) => !p)}>
+                          <Text style={{ fontSize: 12, fontWeight: '800', color: '#059669' }}>
+                            {showWaRiderBox ? 'Hide WhatsApp Link' : '+ Send WhatsApp Link'}
+                          </Text>
+                        </TouchableOpacity>
+
+                        {showWaRiderBox && (
+                          <View style={{ gap: 6, backgroundColor: '#ecfdf5', padding: 10, borderRadius: 10, borderWidth: 1, borderColor: '#a7f3d0' }}>
+                            <TextInput
+                              value={waRiderName}
+                              onChangeText={setWaRiderName}
+                              placeholder="Delivery Boy Name (e.g. Raju)"
+                              style={{ backgroundColor: '#fff', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, padding: 8, fontSize: 12, color: '#0f172a' }}
+                            />
+                            <TextInput
+                              value={waRiderPhone}
+                              onChangeText={(v) => setWaRiderPhone(String(v || '').replace(/\D/g, '').slice(0, 10))}
+                              keyboardType="numeric"
+                              maxLength={10}
+                              placeholder="10-digit WhatsApp Number"
+                              style={{ backgroundColor: '#fff', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, padding: 8, fontSize: 12, color: '#0f172a' }}
+                            />
+                            <TouchableOpacity
+                              disabled={deliveryDispatchLoading}
+                              onPress={() => handleMobileSendWaRiderLink(selectedOrder)}
+                              style={{ backgroundColor: '#059669', borderRadius: 8, paddingVertical: 10, alignItems: 'center' }}
+                            >
+                              <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>
+                                {deliveryDispatchLoading ? 'Sending...' : 'Send on WhatsApp'}
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
+                        )}
+                      </View>
+                    )}
                   </View>
                 );
               })()}

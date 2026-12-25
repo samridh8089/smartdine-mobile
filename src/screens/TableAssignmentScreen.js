@@ -473,8 +473,7 @@ export default function TableAssignmentScreen({ route, navigation }) {
           ListEmptyComponent={
             <View style={styles.centerBox}>
               <MaterialCommunityIcons name="table-chair" size={48} color="#94a3b8" />
-              <Text style={styles.emptyTitle}>No Tables Configured</Text>
-              <Text style={styles.emptySub}>Create dining tables in the web dashboard to enable QR ordering.</Text>
+              <Text style={styles.emptyTitle}>No Tables</Text>
             </View>
           }
         />
@@ -488,8 +487,7 @@ export default function TableAssignmentScreen({ route, navigation }) {
           ListEmptyComponent={
             <View style={styles.centerBox}>
               <MaterialCommunityIcons name="account-group-outline" size={48} color="#94a3b8" />
-              <Text style={styles.emptyTitle}>No Waiter Staff Found</Text>
-              <Text style={styles.emptySub}>Register waiter staff members in Staff Management to assign tables.</Text>
+              <Text style={styles.emptyTitle}>No Waiters</Text>
             </View>
           }
         />

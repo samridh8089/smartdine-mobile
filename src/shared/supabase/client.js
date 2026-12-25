@@ -1,13 +1,13 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
-import { CONFIG } from '../config';
+import { CONFIG } from '../config/index.js';
+import { secureAuthStorage } from '../storage/secureAuthStorage.js';
 
 export const supabase = createClient(
   CONFIG.SUPABASE_URL,
   CONFIG.SUPABASE_ANON_KEY,
   {
     auth: {
-      storage: AsyncStorage,
+      storage: secureAuthStorage,
       autoRefreshToken: true,
       persistSession: true,
       detectSessionInUrl: false,

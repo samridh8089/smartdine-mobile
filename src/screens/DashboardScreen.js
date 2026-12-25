@@ -18,7 +18,8 @@ import { stopAllAlarms, setAlarmMuted, isAlarmMuted } from '../lib/alarmManager'
 import { unregisterPushToken } from '../lib/notifications';
 import { fetchLiveTableStatus } from '../lib/tableAssignments';
 import { mobileCache } from '../lib/mobileCache';
-import { getAuthoritativeOrderTotal } from '../lib/orderUtils';
+import { getAuthoritativeOrderTotal, hasConfiguredMobilePickupCoordinates } from '../lib/orderUtils';
+import { fetchWithAuth } from '../lib/apiClient';
 
 const INVENTORY_UNITS = [
   'kg',
@@ -89,6 +90,17 @@ export default function DashboardScreen({ route }) {
   const [loading, setLoading] = useState(() => !cachedDash);
   const [refreshing, setRefreshing] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
+  const [walletBalance, setWalletBalance] = useState(null);
+  const [showLocationGateModal, setShowLocationGateModal] = useState(false);
+  const [gateCity, setGateCity] = useState('');
+  const [gatePincode, setGatePincode] = useState('');
+  const [gateAddress, setGateAddress] = useState('');
+  const [gateLat, setGateLat] = useState('');
+  const [gateLng, setGateLng] = useState('');
+  const [gateSearching, setGateSearching] = useState(false);
+  const [gateSubmitting, setGateSubmitting] = useState(false);
+  const [gateError, setGateError] = useState('');
+  const [gateResult, setGateResult] = useState(null);
 
   // Modals for Alerts & Cancellations
   const [showAlertsModal, setShowAlertsModal] = useState(false);
@@ -300,7 +312,7 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
       // 1. Fetch Restaurant Info & Live Subscription Plan
       const { data: restData, error: restErr } = await supabase
         .from('restaurants')
-        .select('name, subscription_plan, subscription_status, settings')
+        .select('name, address, subscription_plan, subscription_status, settings')
         .eq('id', restaurantId)
         .maybeSingle();
 
@@ -309,6 +321,17 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
       } else if (restData) {
         setIsOffline(false);
         setRestaurantName(restData.name);
+        if ((profile?.role || 'owner') === 'owner' && !hasConfiguredMobilePickupCoordinates(restData)) {
+          const s = restData.settings || {};
+          const existingLat = s?.geofence?.latitude ?? s?.attendo?.latitude;
+          const existingLng = s?.geofence?.longitude ?? s?.attendo?.longitude;
+          setGateCity((prev) => prev || String(s?.city || '').trim());
+          setGatePincode((prev) => prev || String(s?.pincode || '').replace(/\D/g, '').slice(0, 6));
+          setGateAddress((prev) => prev || String(restData.address || s?.address || '').trim());
+          if (existingLat && Number(existingLat) !== 0) setGateLat((prev) => prev || String(existingLat));
+          if (existingLng && Number(existingLng) !== 0) setGateLng((prev) => prev || String(existingLng));
+          setShowLocationGateModal(true);
+        }
         if (restData.settings?.owner_bell_enabled !== undefined) {
           setBellOn(restData.settings.owner_bell_enabled !== false);
         }
@@ -329,6 +352,16 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
           profile.subscription_status = restData.subscription_status || 'active';
         }
       }
+
+      // Background Wallet balance fetch
+      fetchWithAuth(`/api/wallet?restaurantId=${encodeURIComponent(restaurantId)}&limit=1`)
+        .then((r) => (r?.ok ? r.json() : null))
+        .then((j) => {
+          if (j?.success && j?.wallet?.balance !== undefined) {
+            setWalletBalance(Number(j.wallet.balance));
+          }
+        })
+        .catch(() => {});
 
       // 2. Fetch Orders
       const { data: ordersData, error: ordersErr } = await supabase
@@ -660,6 +693,11 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
             <Text style={styles.opsTileTitle}>Tables</Text>
                       </TouchableOpacity>
 
+          <TouchableOpacity style={styles.opsTile} activeOpacity={0.7} onPress={() => navigation.navigate('DirectCustomer', { profile })}>
+            <Text style={styles.opsTileTitle}>Direct Customer</Text>
+            <Text style={styles.opsTileSub}>0% fee link &amp; wallet</Text>
+          </TouchableOpacity>
+
           <TouchableOpacity style={styles.opsTile} activeOpacity={0.7} onPress={() => navigation.navigate('Reports', { profile, initialSection: 'customers' })}>
             <Text style={styles.opsTileTitle}>Customers &amp; CRM</Text>
             <Text style={styles.opsTileSub}>Guest list &amp; WhatsApp</Text>
@@ -668,6 +706,13 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
           <TouchableOpacity style={styles.opsTile} activeOpacity={0.7} onPress={() => navigation.navigate('Reports', { profile, initialSection: 'all' })}>
             <Text style={styles.opsTileTitle}>Reports</Text>
             <Text style={styles.opsTileSub}>Sales &amp; tax analytics</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.opsTile} activeOpacity={0.7} onPress={() => navigation.navigate('Reports', { profile, initialSection: 'borzo' })}>
+            <Text style={styles.opsTileTitle}>Prepaid Wallet</Text>
+            <Text style={styles.opsTileSub}>
+              {walletBalance !== null ? `Bal: ${formatCurrency(walletBalance)} · Top up` : 'Delivery & AI wallet'}
+            </Text>
           </TouchableOpacity>
         </View>
 
@@ -1165,7 +1210,7 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
               <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 450 }}>
                 <View style={styles.whyDishCard}>
                   <Text style={styles.whyDishName}>{selectedUnavailableDish.name}</Text>
-                  <Text style={styles.whyDishCategory}>{selectedUnavailableDish.categories?.name || 'Menu Dish'} • Status: 86 Unavailable</Text>
+                  <Text style={styles.whyDishCategory}>{selectedUnavailableDish.categories?.name || 'Menu Dish'} · Out of Stock</Text>
                 </View>
 
                 <Text style={styles.modalSectionHeading}>
@@ -1282,6 +1327,189 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
             <TouchableOpacity style={styles.modalCloseBtn} onPress={() => setShowCancellationsModal(false)}>
               <Text style={styles.modalCloseBtnText}>Close</Text>
             </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Mandatory Kitchen Location & Serviceability Gate Modal (Owners Only) */}
+      <Modal
+        visible={showLocationGateModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => {}}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.72)', justifyContent: 'center', padding: 18 }}>
+          <View style={{ backgroundColor: '#ffffff', borderRadius: 20, padding: 18, maxHeight: '88%' }}>
+            <Text style={{ fontSize: 16, fontWeight: '900', color: '#0f172a' }}>
+              Restaurant Location
+            </Text>
+            <Text style={{ fontSize: 12, color: '#64748b', marginTop: 4, marginBottom: 12 }}>
+              Set your shop city, pincode and coordinates.
+            </Text>
+
+            {gateResult ? (
+              <View style={{ gap: 12 }}>
+                <View style={{
+                  padding: 14,
+                  borderRadius: 14,
+                  backgroundColor: gateResult.thirdPartyAvailable ? '#ecfdf5' : '#fffbeb',
+                  borderWidth: 1,
+                  borderColor: gateResult.thirdPartyAvailable ? '#a7f3d0' : '#fde68a',
+                }}>
+                  <Text style={{ fontSize: 14, fontWeight: '800', color: '#0f172a' }}>
+                    {gateResult.thirdPartyAvailable
+                      ? 'Online Delivery Available'
+                      : 'Only Own Riders Available'}
+                  </Text>
+                  <Text style={{ fontSize: 12, color: '#334155', marginTop: 4, lineHeight: 18 }}>
+                    {gateResult.thirdPartyAvailable
+                      ? `Borzo and Shiprocket are available in ${gateCity} (${gatePincode}).`
+                      : `Borzo / Shiprocket not available in ${gateCity} (${gatePincode}) yet. Use your own riders.`}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={{ backgroundColor: COLORS.primary, borderRadius: 12, paddingVertical: 13, alignItems: 'center' }}
+                  onPress={() => {
+                    setShowLocationGateModal(false);
+                    setGateResult(null);
+                  }}
+                >
+                  <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 14 }}>Done</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <ScrollView showsVerticalScrollIndicator={false}>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: '#334155', marginBottom: 4 }}>City *</Text>
+                <TextInput
+                  value={gateCity}
+                  onChangeText={setGateCity}
+                  placeholder="e.g. Udaipur / Dungarpur / Jaipur"
+                  style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, padding: 10, fontSize: 13, marginBottom: 10, color: '#0f172a' }}
+                />
+                <Text style={{ fontSize: 11, fontWeight: '700', color: '#334155', marginBottom: 4 }}>6-Digit Pincode *</Text>
+                <TextInput
+                  value={gatePincode}
+                  onChangeText={(v) => setGatePincode(String(v || '').replace(/\D/g, '').slice(0, 6))}
+                  keyboardType="numeric"
+                  maxLength={6}
+                  placeholder="e.g. 313001"
+                  style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, padding: 10, fontSize: 13, marginBottom: 10, color: '#0f172a' }}
+                />
+                <Text style={{ fontSize: 11, fontWeight: '700', color: '#334155', marginBottom: 4 }}>Full Street Address *</Text>
+                <TextInput
+                  value={gateAddress}
+                  onChangeText={setGateAddress}
+                  placeholder="Shop 12, Main Market Road"
+                  style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, padding: 10, fontSize: 13, marginBottom: 10, color: '#0f172a' }}
+                />
+
+                <TouchableOpacity
+                  disabled={gateSearching}
+                  onPress={async () => {
+                    const q = [gateCity.trim(), gatePincode.trim(), gateAddress.trim(), 'India'].filter(Boolean).join(', ');
+                    if (!gateCity.trim() && !gatePincode.trim()) {
+                      setGateError('Enter City and 6-digit Pincode first.');
+                      return;
+                    }
+                    setGateSearching(true);
+                    setGateError('');
+                    try {
+                      const res = await fetchWithAuth(`/api/delivery/geocode?q=${encodeURIComponent(q)}`);
+                      const data = await res.json();
+                      if (data?.success && Number.isFinite(Number(data?.lat)) && Number.isFinite(Number(data?.lng))) {
+                        setGateLat(String(Number(data.lat).toFixed(6)));
+                        setGateLng(String(Number(data.lng).toFixed(6)));
+                      } else {
+                        setGateError('Could not locate pincode automatically. Enter Latitude & Longitude manually.');
+                      }
+                    } catch {
+                      setGateError('Map lookup failed. Enter Latitude & Longitude manually.');
+                    } finally {
+                      setGateSearching(false);
+                    }
+                  }}
+                  style={{ backgroundColor: '#0f172a', borderRadius: 10, paddingVertical: 10, alignItems: 'center', marginBottom: 10 }}
+                >
+                  <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 12 }}>
+                    {gateSearching ? 'Finding Coordinates...' : 'Find Coordinates from City & Pincode'}
+                  </Text>
+                </TouchableOpacity>
+
+                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#334155', marginBottom: 4 }}>Latitude *</Text>
+                    <TextInput
+                      value={gateLat}
+                      onChangeText={setGateLat}
+                      keyboardType="numeric"
+                      placeholder="24.593376"
+                      style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, padding: 10, fontSize: 12, color: '#0f172a' }}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#334155', marginBottom: 4 }}>Longitude *</Text>
+                    <TextInput
+                      value={gateLng}
+                      onChangeText={setGateLng}
+                      keyboardType="numeric"
+                      placeholder="73.705274"
+                      style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, padding: 10, fontSize: 12, color: '#0f172a' }}
+                    />
+                  </View>
+                </View>
+
+                {!!gateError && (
+                  <Text style={{ color: '#dc2626', fontSize: 12, fontWeight: '700', marginBottom: 10 }}>
+                    {gateError}
+                  </Text>
+                )}
+
+                <TouchableOpacity
+                  disabled={gateSubmitting}
+                  onPress={async () => {
+                    const latNum = Number(gateLat);
+                    const lngNum = Number(gateLng);
+                    if (!gateCity.trim() || !/^\d{6}$/.test(gatePincode) || !gateAddress.trim()) {
+                      setGateError('Fill City, 6-digit Pincode, and Street Address.');
+                      return;
+                    }
+                    if (!Number.isFinite(latNum) || latNum === 0 || !Number.isFinite(lngNum) || lngNum === 0) {
+                      setGateError('Tap "Find Coordinates from City & Pincode" first.');
+                      return;
+                    }
+                    setGateSubmitting(true);
+                    setGateError('');
+                    try {
+                      const res = await fetchWithAuth('/api/delivery/serviceability/check', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          restaurantId,
+                          latitude: latNum,
+                          longitude: lngNum,
+                          pincode: gatePincode,
+                          city: gateCity.trim(),
+                          address: gateAddress.trim(),
+                        }),
+                      });
+                      const json = await res.json();
+                      if (!res.ok || !json?.success) {
+                        throw new Error(json?.message || 'Serviceability verification failed');
+                      }
+                      setGateResult({ thirdPartyAvailable: Boolean(json.thirdPartyAvailable) });
+                    } catch (err) {
+                      setGateError(err?.message || 'Unable to verify location.');
+                    } finally {
+                      setGateSubmitting(false);
+                    }
+                  }}
+                  style={{ backgroundColor: COLORS.primary, borderRadius: 12, paddingVertical: 13, alignItems: 'center' }}
+                >
+                  <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 13 }}>
+                    {gateSubmitting ? 'Checking Couriers...' : 'Save Location & Check Couriers'}
+                  </Text>
+                </TouchableOpacity>
+              </ScrollView>
+            )}
           </View>
         </View>
       </Modal>

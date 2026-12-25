@@ -111,7 +111,8 @@ export default function WaiterCallsScreen({ route }) {
           .from('customer_requests')
           .select('*')
           .eq('restaurant_id', restaurantId)
-          .order('created_at', { ascending: false });
+          .order('created_at', { ascending: false })
+          .limit(100);
 
         if (error) {
           console.log('[WaiterCalls] fetch error:', error.message);

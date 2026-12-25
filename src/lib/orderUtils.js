@@ -1,4 +1,4 @@
-import { getTodayDateString, getDayRangeInTimezone } from './timestamp';
+import { getTodayDateString, getDayRangeInTimezone } from './timestamp.js';
 
 /**
  * SmartDine Mobile Order Utilities
@@ -353,6 +353,23 @@ export function formatCustomerRequestDisplay(req) {
   return { cleanTableName, requestLabel, isBill };
 }
 
+export function hasConfiguredMobilePickupCoordinates(restaurant) {
+  const s = restaurant?.settings || {};
+  const lat = Number(s?.geofence?.latitude ?? s?.attendo?.latitude);
+  const lng = Number(s?.geofence?.longitude ?? s?.attendo?.longitude);
+  const pincode = String(s?.pincode || '').trim();
+  const hasAddress = Boolean(String(restaurant?.address || s?.address || '').trim());
+  return Boolean(
+    s?.delivery_location_verified_v2 === true &&
+      Number.isFinite(lat) &&
+      lat !== 0 &&
+      Number.isFinite(lng) &&
+      lng !== 0 &&
+      /^\d{6}$/.test(pincode) &&
+      hasAddress
+  );
+}
+
 export function doesOrderBelongToRider({ order, profile = null, restaurantSettings = null }) {
   if (!order) return false;
   const status = String(order.orderStatus ?? order.status ?? '').toLowerCase();
@@ -360,7 +377,8 @@ export function doesOrderBelongToRider({ order, profile = null, restaurantSettin
 
   const notes = String(order.rawTakeawayNotes ?? order.takeaway_notes ?? '');
   const dispatch = order.delivery_dispatch || order.dbDispatch || null;
-  if (String(dispatch?.provider || order.provider || '').toLowerCase() === 'borzo') {
+  const dispatchProvider = String(dispatch?.provider || order.provider || '').toLowerCase();
+  if (dispatchProvider === 'borzo' || dispatchProvider === 'shiprocket_quick') {
     return false;
   }
   const assignedRiderId = extractTakeawayNoteTag(notes, 'RIDER_ID') || dispatch?.rider_id || null;
@@ -485,7 +503,7 @@ export function calculateRiderFloatingSummary({ orders = [], restaurantSettings 
   for (const ord of orders || []) {
     if (!ord) continue;
     const dispatchProvider = String(ord.delivery_dispatch?.provider || ord.dbDispatch?.provider || ord.provider || '').toLowerCase();
-    if (dispatchProvider === 'borzo') continue;
+    if (dispatchProvider === 'borzo' || dispatchProvider === 'shiprocket_quick') continue;
     const status = ord.orderStatus ?? ord.status;
     if (status === 'cancelled') continue;
     if (status !== 'completed') continue;

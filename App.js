@@ -9,6 +9,7 @@ import * as Updates from 'expo-updates';
 import * as Notifications from 'expo-notifications';
 
 import { supabase } from './src/lib/supabase';
+import { errorHandler } from './src/shared/errors/errorHandler';
 import { setupNotificationChannel, sendLocalNotification, registerForPushNotificationsAsync } from './src/lib/notifications';
 import LoginScreen from './src/screens/LoginScreen';
 import OwnerSignupScreen from './src/screens/OwnerSignupScreen';
@@ -28,6 +29,7 @@ import PaymentHistoryScreen from './src/screens/PaymentHistoryScreen';
 import AttendanceMobileScreen from './src/screens/AttendanceMobileScreen';
 import OwnerWebScreen from './src/screens/OwnerWebScreen';
 import RiderScreen from './src/screens/RiderScreen';
+import DirectCustomerScreen from './src/screens/DirectCustomerScreen';
 import { getAssignedTableIdsForWaiter } from './src/lib/tableAssignments';
 
 // Lock font scaling app-wide to prevent zoom and distortion
@@ -52,7 +54,9 @@ class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, info) {
-    console.log('[ErrorBoundary] Caught error:', error?.message);
+    errorHandler.logError('RootErrorBoundary', error, {
+      componentStack: info?.componentStack ? String(info.componentStack).slice(0, 600) : undefined,
+    });
   }
 
   render() {
@@ -436,6 +440,7 @@ export default function App() {
           <Stack.Screen name="Subscription" component={SubscriptionScreen} />
           <Stack.Screen name="PaymentHistory" component={PaymentHistoryScreen} />
           <Stack.Screen name="AttendanceMobile" component={AttendanceMobileScreen} />
+          <Stack.Screen name="DirectCustomer" component={DirectCustomerScreen} />
         </Stack.Navigator>
       </NavigationContainer>
     </ErrorBoundary>

@@ -31,7 +31,8 @@ export async function generateDishRecipeAI(dishName, options = {}) {
       headers.Authorization = `Bearer ${options.accessToken}`;
     }
 
-    const res = await fetch('https://www.cleverops.in/api/ai-recipe/generate', {
+    const baseUrl = String(options.apiBaseUrl || 'https://www.cleverops.in').replace(/\/$/, '');
+    const res = await fetch(`${baseUrl}/api/ai-recipe/generate`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -39,9 +40,20 @@ export async function generateDishRecipeAI(dishName, options = {}) {
         imageBase64: options.imageBase64,
         restaurantId: options.restaurantId,
         language: targetLang,
-        targetServingSize: options.targetServingSize || undefined
+        targetServingSize: options.targetServingSize || undefined,
+        walletBillingConfirmed: Boolean(options.walletBillingConfirmed),
+        requestId: options.requestId || undefined
       })
     });
+
+    if (res.status === 402) {
+      const errJson = await res.json().catch(() => ({}));
+      const billingErr = new Error(errJson.error || errJson.message || 'Wallet confirmation required for AI Recipe.');
+      billingErr.status = 402;
+      billingErr.code = errJson.code || 'WALLET_CONSENT_REQUIRED';
+      billingErr.details = errJson;
+      throw billingErr;
+    }
 
     if (res.ok) {
       const json = await res.json();
@@ -50,6 +62,9 @@ export async function generateDishRecipeAI(dishName, options = {}) {
       }
     }
   } catch (err) {
+    if (err?.status === 402 || err?.code === 'WALLET_CONSENT_REQUIRED' || err?.code === 'INSUFFICIENT_WALLET_BALANCE') {
+      throw err;
+    }
     console.log('[geminiRecipe.js] Live API fetch notice, utilizing local master chef engine:', err?.message);
   }
 

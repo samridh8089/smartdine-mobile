@@ -19,17 +19,21 @@ export default function SuperAdminScreen({ navigation, route }) {
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [plan, setPlan] = useState('PRO');
+  const [customMaintFee, setCustomMaintFee] = useState('');
   const [saving, setSaving] = useState(false);
 
   const fetchRestaurants = useCallback(async () => {
     try {
-      const [{ data: restData }, { data: ordersData }] = await Promise.all([
+      const [{ data: restData }, { data: ordersData }, { data: walletRows }] = await Promise.all([
         supabase.from('restaurants').select('*').order('created_at', { ascending: false }),
         supabase.from('orders').select('restaurant_id, total, status'),
+        supabase.from('restaurant_wallets').select('restaurant_id, balance, custom_maintenance_fee, borzo_master_enabled'),
       ]);
 
       const restList = restData || [];
       const ordersList = ordersData || [];
+      const walletMap = {};
+      (walletRows || []).forEach(w => { walletMap[w.restaurant_id] = w; });
 
       const statsMap = {};
       ordersList.forEach(o => {
@@ -46,6 +50,8 @@ export default function SuperAdminScreen({ navigation, route }) {
         ...r,
         orderCount: statsMap[r.id]?.count || 0,
         revenue: statsMap[r.id]?.revenue || 0,
+        walletBalance: Number(walletMap[r.id]?.balance ?? 0),
+        customMaintenanceFee: walletMap[r.id]?.custom_maintenance_fee ?? null,
       }));
 
       setRestaurants(combined);
@@ -66,6 +72,7 @@ export default function SuperAdminScreen({ navigation, route }) {
     setName('');
     setSlug('');
     setPlan('PRO');
+    setCustomMaintFee('');
     setModalVisible(true);
   }
 
@@ -74,6 +81,11 @@ export default function SuperAdminScreen({ navigation, route }) {
     setName(rest.name || '');
     setSlug(rest.slug || '');
     setPlan(rest.subscription_plan || 'PRO');
+    setCustomMaintFee(
+      rest.customMaintenanceFee !== null && rest.customMaintenanceFee !== undefined
+        ? String(rest.customMaintenanceFee)
+        : ''
+    );
     setModalVisible(true);
   }
 
@@ -86,6 +98,16 @@ export default function SuperAdminScreen({ navigation, route }) {
           .from('restaurants')
           .update({ name, slug: slug.trim().toLowerCase(), subscription_plan: plan })
           .eq('id', editingRest.id);
+        await supabase
+          .from('restaurant_wallets')
+          .upsert(
+            {
+              restaurant_id: editingRest.id,
+              custom_maintenance_fee: customMaintFee.trim() === '' ? null : Math.max(0, Number(customMaintFee) || 0),
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'restaurant_id' }
+          );
       } else {
         await supabase
           .from('restaurants')
@@ -201,7 +223,14 @@ export default function SuperAdminScreen({ navigation, route }) {
                   <Text style={styles.metricLabel}>Revenue</Text>
                   <Text style={styles.metricVal}>{formatCurrency(item.revenue)}</Text>
                 </View>
+                <View style={styles.metricItem}>
+                  <Text style={styles.metricLabel}>Wallet</Text>
+                  <Text style={styles.metricVal}>{formatCurrency(item.walletBalance || 0)}</Text>
+                </View>
               </View>
+              <Text style={{ fontSize: 11, color: '#0369a1', fontWeight: '700', marginBottom: 8 }}>
+                Platform Fee: {item.customMaintenanceFee !== null && item.customMaintenanceFee !== undefined ? `Custom ₹${item.customMaintenanceFee}` : 'Default'}
+              </Text>
 
               <View style={styles.cardActions}>
                 <TouchableOpacity style={[styles.cardBtn, { backgroundColor: '#f1f5f9' }]} onPress={() => openEditModal(item)}>
@@ -255,6 +284,20 @@ export default function SuperAdminScreen({ navigation, route }) {
                 </TouchableOpacity>
               ))}
             </View>
+
+            {editingRest && (
+              <>
+                <Text style={styles.inputLabel}>Custom Borzo Platform Fee (₹ · blank = default)</Text>
+                <TextInput
+                  style={styles.input}
+                  keyboardType="numeric"
+                  placeholder="Default ₹10 (or set custom e.g. 0, 15)"
+                  placeholderTextColor="#94a3b8"
+                  value={customMaintFee}
+                  onChangeText={setCustomMaintFee}
+                />
+              </>
+            )}
 
             <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 20 }}>
               <TouchableOpacity style={[styles.modalBtn, { backgroundColor: '#f1f5f9' }]} onPress={() => setModalVisible(false)}>

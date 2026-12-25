@@ -134,7 +134,8 @@ export default function WaiterOrdersScreen({ route }) {
         .select('*, order_items(*)')
         .eq('restaurant_id', restaurantId)
         .in('status', ['ready', 'served'])
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .limit(150);
 
       if (reqSeq !== loadSeqRef.current) {
         return;

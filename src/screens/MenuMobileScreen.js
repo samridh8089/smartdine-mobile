@@ -708,7 +708,7 @@ export default function MenuMobileScreen({ route, navigation }) {
     setShowAiModal(true);
   };
 
-  const executeRealAiOcr = async ({ images, textContent }) => {
+  const executeRealAiOcr = async ({ images, textContent, walletBillingConfirmed = false }) => {
     let activeRestId = restaurantId;
     
     // Self-Healing 5-Retry Exponential Backoff Profile Loader
@@ -769,16 +769,58 @@ export default function MenuMobileScreen({ route, navigation }) {
           restaurantId: activeRestId,
           images: images || [],
           textContent: textContent || '',
-          requestId
+          requestId,
+          walletBillingConfirmed: Boolean(walletBillingConfirmed)
         })
       });
 
       const data = await res.json();
+      if (res.status === 402) {
+        if (data.code === 'WALLET_CONSENT_REQUIRED') {
+          Alert.alert(
+            'Use Wallet for AI Menu Scan',
+            `${data.error || 'Monthly AI Menu credits used up.'}\n\nScan Fee: ₹${Number(data.feeAmount ?? 10).toFixed(2)} (up to ${data.maxItemsPerScan ?? 100} items)\nWallet Balance: ₹${Number(data.walletBalance ?? 0).toFixed(2)}`,
+            [
+              { text: 'Cancel', style: 'cancel', onPress: () => setAiStep('scan') },
+              {
+                text: `Confirm ₹${Number(data.feeAmount ?? 10).toFixed(0)} & Scan`,
+                onPress: () => executeRealAiOcr({ images, textContent, walletBillingConfirmed: true })
+              }
+            ]
+          );
+          return;
+        }
+        if (data.code === 'INSUFFICIENT_WALLET_BALANCE') {
+          Alert.alert(
+            'Insufficient Wallet Balance',
+            `${data.error || 'Please add funds to your wallet.'}\n\nRequired: ₹${Number(data.required ?? 10).toFixed(2)}\nAvailable: ₹${Number(data.walletBalance ?? 0).toFixed(2)}\nShortfall: ₹${Number(data.shortfall ?? 0).toFixed(2)}\n\nOpen Reports → Borzo to add funds.`,
+            [
+              { text: 'OK', onPress: () => setAiStep('scan') },
+              {
+                text: 'Open Wallet',
+                onPress: () => {
+                  setAiStep('scan');
+                  setShowAiModal(false);
+                  navigation.navigate('Reports', { profile, initialSection: 'borzo' });
+                }
+              }
+            ]
+          );
+          return;
+        }
+      }
       if (!res.ok || !data.success || !data.categories || data.categories.length === 0) {
         const errorMsg = data.message || data.error || 'Could not read menu items from the uploaded file. Please try a clearer photo.';
         Alert.alert('OCR Analysis Failed', errorMsg);
         setAiStep('scan');
         return;
+      }
+
+      if (data.billingMode === 'wallet') {
+        Alert.alert(
+          'Wallet Charged',
+          `₹${Number(data.walletCharged ?? 10).toFixed(2)} deducted from Wallet.${data.truncatedByScanLimit ? ` Capped to first ${data.maxItemsPerScan} items.` : ''}\nRemaining Balance: ₹${Number(data.walletBalanceAfter ?? 0).toFixed(2)}`
+        );
       }
 
       const flatDishes = [];
