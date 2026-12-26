@@ -100,6 +100,9 @@ export default function OrdersScreen({ route }) {
   const [waRiderPhone, setWaRiderPhone] = useState('');
   const [showWaRiderBox, setShowWaRiderBox] = useState(false);
   const [lastWaMagicUrl, setLastWaMagicUrl] = useState(null);
+  const [deliveryQuoteState, setDeliveryQuoteState] = useState(null);
+  const [deliveryQuoteLoading, setDeliveryQuoteLoading] = useState(false);
+  const [selectedCourierProvider, setSelectedCourierProvider] = useState(null);
 
   // ─── 2. useRef Declarations ───────────────────────────────────────────
   const selectedDateRef = useRef(selectedDate);
@@ -253,6 +256,8 @@ export default function OrdersScreen({ route }) {
       notesStr.includes('[DELIVERY]');
     if (!isDeliv) {
       setDeliveryStatusState(null);
+      setDeliveryQuoteState(null);
+      setSelectedCourierProvider(null);
       return;
     }
     try {
@@ -262,6 +267,42 @@ export default function OrdersScreen({ route }) {
       if (res?.ok) {
         const json = await res.json();
         setDeliveryStatusState(json);
+        if (
+          !json?.hasDispatch &&
+          json?.thirdPartyAvailable !== false &&
+          order.status !== 'cancelled' &&
+          order.status !== 'completed'
+        ) {
+          setDeliveryQuoteLoading(true);
+          try {
+            const qRes = await fetchWithAuth('/api/delivery/quote', {
+              method: 'POST',
+              body: JSON.stringify({
+                orderId: order.id,
+                restaurantId,
+                providerType: 'borzo',
+                orderAmount: getAuthoritativeOrderTotal(order),
+              }),
+            });
+            if (qRes?.ok) {
+              const qJson = await qRes.json().catch(() => null);
+              if (qJson?.success) {
+                setDeliveryQuoteState(qJson);
+                const avail = (Array.isArray(qJson.candidates) ? qJson.candidates : []).filter((c) => c.available);
+                setSelectedCourierProvider((prev) => {
+                  if (prev && avail.some((c) => c.provider === prev)) return prev;
+                  const rec = avail.find((c) => c.isRecommended) || avail[0];
+                  return rec ? rec.provider : null;
+                });
+              }
+            }
+          } catch (_) {
+          } finally {
+            setDeliveryQuoteLoading(false);
+          }
+        } else if (json?.hasDispatch) {
+          setDeliveryQuoteState(null);
+        }
       }
     } catch (_) {}
   }, [restaurantId]);
@@ -307,12 +348,21 @@ export default function OrdersScreen({ route }) {
   const handleMobileAutoCourier = useCallback(async (order) => {
     setDeliveryDispatchLoading(true);
     try {
+      const candidates = Array.isArray(deliveryQuoteState?.candidates) ? deliveryQuoteState.candidates : [];
+      const avail = candidates.filter((c) => c.available);
+      const picked =
+        avail.find((c) => c.provider === selectedCourierProvider) ||
+        avail.find((c) => c.isRecommended) ||
+        avail[0];
+      const chosenProvider = picked?.provider || selectedCourierProvider || 'borzo';
+
       const res = await fetchWithAuth('/api/delivery/dispatch', {
         method: 'POST',
         body: JSON.stringify({
           orderId: order.id,
           restaurantId,
-          providerType: 'borzo',
+          providerType: chosenProvider,
+          ...(selectedCourierProvider ? { preferredProvider: selectedCourierProvider } : {}),
           orderAmount: getAuthoritativeOrderTotal(order),
         }),
       });
@@ -328,7 +378,7 @@ export default function OrdersScreen({ route }) {
     } finally {
       setDeliveryDispatchLoading(false);
     }
-  }, [loadDeliveryStatusForOrder, loadOrders, restaurantId]);
+  }, [deliveryQuoteState, loadDeliveryStatusForOrder, loadOrders, restaurantId, selectedCourierProvider]);
 
   // ─── 4. useEffect Declarations ────────────────────────────────────────
   useEffect(() => {
@@ -338,6 +388,8 @@ export default function OrdersScreen({ route }) {
   useEffect(() => {
     setLastWaMagicUrl(null);
     setShowWaRiderBox(false);
+    setDeliveryQuoteState(null);
+    setSelectedCourierProvider(null);
     if (selectedOrder?.id) {
       loadDeliveryStatusForOrder(selectedOrder);
     } else {
@@ -1856,24 +1908,118 @@ export default function OrdersScreen({ route }) {
                             </Text>
                           </View>
                         ) : (
-                          <TouchableOpacity
-                            disabled={deliveryDispatchLoading || !isOrderPaymentSettled(selectedOrder.payment_status)}
-                            style={{
-                              backgroundColor: isOrderPaymentSettled(selectedOrder.payment_status) ? '#0f172a' : '#94a3b8',
-                              borderRadius: 10,
-                              paddingVertical: 10,
-                              alignItems: 'center',
-                            }}
-                            onPress={() => handleMobileAutoCourier(selectedOrder)}
-                          >
-                            <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>
-                              {deliveryDispatchLoading
-                                ? 'Finding Rider...'
-                                : isOrderPaymentSettled(selectedOrder.payment_status)
-                                ? 'Send via Courier'
-                                : 'COD uses Own Rider below'}
-                            </Text>
-                          </TouchableOpacity>
+                          (() => {
+                            const candidates = Array.isArray(deliveryQuoteState?.candidates)
+                              ? deliveryQuoteState.candidates
+                              : [];
+                            const availCandidates = candidates.filter((c) => c.available);
+                            const activeCand =
+                              availCandidates.find((c) => c.provider === selectedCourierProvider) ||
+                              availCandidates.find((c) => c.isRecommended) ||
+                              availCandidates[0] ||
+                              null;
+                            const hasUnavailableOnly = Boolean(
+                              deliveryQuoteState &&
+                                (deliveryQuoteState.outOfCoverage ||
+                                  (candidates.length > 0 && availCandidates.length === 0))
+                            );
+                            const paidOk = isOrderPaymentSettled(selectedOrder.payment_status);
+                            const chosenName = activeCand
+                              ? activeCand.provider === 'shiprocket_quick'
+                                ? activeCand.courierPartnerName || 'Shiprocket'
+                                : 'Borzo'
+                              : 'Courier';
+                            return (
+                              <View style={{ gap: 6 }}>
+                                {deliveryQuoteLoading && !deliveryQuoteState ? (
+                                  <Text style={{ fontSize: 11, color: '#64748b', fontWeight: '600' }}>
+                                    Comparing Borzo &amp; Shiprocket rates...
+                                  </Text>
+                                ) : null}
+                                {candidates.length > 0 ? (
+                                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                                    {candidates.map((cand) => {
+                                      const isSelected = activeCand?.provider === cand.provider;
+                                      return (
+                                        <TouchableOpacity
+                                          key={cand.provider}
+                                          disabled={!cand.available}
+                                          onPress={() => {
+                                            if (cand.available) setSelectedCourierProvider(cand.provider);
+                                          }}
+                                          style={{
+                                            flex: 1,
+                                            borderRadius: 8,
+                                            borderWidth: 1,
+                                            padding: 8,
+                                            borderColor: !cand.available
+                                              ? '#e2e8f0'
+                                              : isSelected
+                                              ? '#059669'
+                                              : '#cbd5e1',
+                                            backgroundColor: !cand.available
+                                              ? '#f1f5f9'
+                                              : isSelected
+                                              ? '#ecfdf5'
+                                              : '#ffffff',
+                                            opacity: cand.available ? 1 : 0.75,
+                                          }}
+                                        >
+                                          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                            <Text style={{ fontSize: 11, fontWeight: '800', color: '#0f172a' }} numberOfLines={1}>
+                                              {cand.provider === 'shiprocket_quick' ? 'Shiprocket' : 'Borzo'}
+                                            </Text>
+                                            {cand.available && cand.isRecommended ? (
+                                              <Text style={{ fontSize: 9, fontWeight: '800', color: '#059669' }}>LOWEST</Text>
+                                            ) : !cand.available ? (
+                                              <Text style={{ fontSize: 9, fontWeight: '700', color: '#64748b' }}>N/A</Text>
+                                            ) : null}
+                                          </View>
+                                          {cand.available ? (
+                                            <>
+                                              <Text style={{ fontSize: 12, fontWeight: '900', color: '#059669', marginTop: 2 }}>
+                                                ₹{cand.totalWalletCost}
+                                              </Text>
+                                              <Text style={{ fontSize: 9, color: '#64748b' }} numberOfLines={1}>
+                                                ₹{cand.courierFee}+₹{cand.maintenanceFee} fee
+                                                {cand.distanceKm > 0 ? ` · ${cand.distanceKm}km` : ''}
+                                              </Text>
+                                            </>
+                                          ) : (
+                                            <Text style={{ fontSize: 9, color: '#64748b', marginTop: 2 }} numberOfLines={2}>
+                                              {cand.reason || 'Unavailable'}
+                                            </Text>
+                                          )}
+                                        </TouchableOpacity>
+                                      );
+                                    })}
+                                  </View>
+                                ) : null}
+                                <TouchableOpacity
+                                  disabled={deliveryDispatchLoading || !paidOk || hasUnavailableOnly}
+                                  style={{
+                                    backgroundColor: paidOk && !hasUnavailableOnly ? '#0f172a' : '#94a3b8',
+                                    borderRadius: 10,
+                                    paddingVertical: 10,
+                                    alignItems: 'center',
+                                  }}
+                                  onPress={() => handleMobileAutoCourier(selectedOrder)}
+                                >
+                                  <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>
+                                    {deliveryDispatchLoading
+                                      ? 'Finding Rider...'
+                                      : !paidOk
+                                      ? 'COD uses Own Rider below'
+                                      : hasUnavailableOnly
+                                      ? 'No Courier Available (Use Own Rider)'
+                                      : activeCand
+                                      ? `Send via ${chosenName} (Total ₹${activeCand.totalWalletCost})`
+                                      : 'Send via Courier'}
+                                  </Text>
+                                </TouchableOpacity>
+                              </View>
+                            );
+                          })()
                         )}
 
                         {availableRidersList.length > 0 && (
