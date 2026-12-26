@@ -642,29 +642,10 @@ export default function AccountScreen({ route }) {
               </View>
               <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
             </TouchableOpacity>
-
-            {isOwner && (
-              <TouchableOpacity
-                style={styles.menuItem}
-                onPress={() => {
-                  loadAuditLogs();
-                  setAuditModalVisible(true);
-                }}
-              >
-                <View style={[styles.menuIconBg, { backgroundColor: '#f1f5f9' }]}>
-                  <Ionicons name="newspaper-outline" size={20} color="#475569" />
-                </View>
-                <View style={{ flex: 1, marginLeft: 12 }}>
-                  <Text style={styles.menuItemText}>Audit Logs</Text>
-                  <Text style={styles.menuItemSub}>System operations & telemetry trail</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
-              </TouchableOpacity>
-            )}
           </View>
         )}
 
-        {/* Security & Settings Section */}
+        {/* Security & Preferences Section (Aligned with Web Settings -> Security, Devices & Audit Logs) */}
         <View style={styles.sectionCard}>
           <Text style={styles.sectionTitle}>SECURITY & PREFERENCES</Text>
           <TouchableOpacity
@@ -701,11 +682,30 @@ export default function AccountScreen({ route }) {
               <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
             </TouchableOpacity>
           )}
+
+          {isOwner && (
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={() => {
+                loadAuditLogs();
+                setAuditModalVisible(true);
+              }}
+            >
+              <View style={[styles.menuIconBg, { backgroundColor: '#f1f5f9' }]}>
+                <Ionicons name="newspaper-outline" size={20} color="#475569" />
+              </View>
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.menuItemText}>Audit Logs</Text>
+                <Text style={styles.menuItemSub}>System operations & telemetry trail</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
+            </TouchableOpacity>
+          )}
         </View>
 
         {isOwner && (
           <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>CUSTOMER RETENTION & REWARDS</Text>
+            <Text style={styles.sectionTitle}>GROWTH & REACH</Text>
             <TouchableOpacity
               style={styles.menuItem}
               onPress={() => navigation.navigate('DirectCustomer', { profile })}

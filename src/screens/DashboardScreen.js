@@ -671,28 +671,26 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
                       </View>
         </View>
 
-        {/* Operations Hub 2x2 Responsive Grid */}
+        {/* Operations Hub Organized into Web-Aligned Pillars */}
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Operations Hub</Text>
         </View>
 
+        <Text style={{ fontSize: 11, fontWeight: '800', color: '#64748b', letterSpacing: 0.8, marginBottom: 6 }}>MENU &amp; PANTRY</Text>
         <View style={styles.opsGrid}>
           <TouchableOpacity style={styles.opsTile} activeOpacity={0.7} onPress={() => navigation.navigate('MenuManagement', { profile })}>
             <Text style={styles.opsTileTitle}>Smart Menu</Text>
-                      </TouchableOpacity>
+            <Text style={styles.opsTileSub}>Dishes &amp; AI scan</Text>
+          </TouchableOpacity>
 
           <TouchableOpacity style={styles.opsTile} activeOpacity={0.7} onPress={() => navigation.navigate('InventoryMobile', { profile })}>
             <Text style={styles.opsTileTitle}>Inventory</Text>
-                      </TouchableOpacity>
+            <Text style={styles.opsTileSub}>Stock &amp; recipes</Text>
+          </TouchableOpacity>
+        </View>
 
-          <TouchableOpacity style={styles.opsTile} activeOpacity={0.7} onPress={() => navigation.navigate('StaffManagement', { profile })}>
-            <Text style={styles.opsTileTitle}>Staff</Text>
-                      </TouchableOpacity>
-
-          <TouchableOpacity style={styles.opsTile} activeOpacity={0.7} onPress={() => navigation.navigate('TableAssignment', { profile })}>
-            <Text style={styles.opsTileTitle}>Tables</Text>
-                      </TouchableOpacity>
-
+        <Text style={{ fontSize: 11, fontWeight: '800', color: '#64748b', letterSpacing: 0.8, marginBottom: 6 }}>GROWTH &amp; REACH</Text>
+        <View style={styles.opsGrid}>
           <TouchableOpacity style={styles.opsTile} activeOpacity={0.7} onPress={() => navigation.navigate('DirectCustomer', { profile })}>
             <Text style={styles.opsTileTitle}>Direct Customer</Text>
             <Text style={styles.opsTileSub}>0% fee link &amp; wallet</Text>
@@ -702,10 +700,26 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
             <Text style={styles.opsTileTitle}>Customers &amp; CRM</Text>
             <Text style={styles.opsTileSub}>Guest list &amp; WhatsApp</Text>
           </TouchableOpacity>
+        </View>
+
+        <Text style={{ fontSize: 11, fontWeight: '800', color: '#64748b', letterSpacing: 0.8, marginBottom: 6 }}>CREW &amp; HISAB</Text>
+        <View style={styles.opsGrid}>
+          <TouchableOpacity style={styles.opsTile} activeOpacity={0.7} onPress={() => navigation.navigate('StaffManagement', { profile })}>
+            <Text style={styles.opsTileTitle}>Crew &amp; Staff</Text>
+            <Text style={styles.opsTileSub}>Shifts &amp; payroll</Text>
+          </TouchableOpacity>
 
           <TouchableOpacity style={styles.opsTile} activeOpacity={0.7} onPress={() => navigation.navigate('Reports', { profile, initialSection: 'all' })}>
-            <Text style={styles.opsTileTitle}>Reports</Text>
+            <Text style={styles.opsTileTitle}>Reports &amp; Hisab</Text>
             <Text style={styles.opsTileSub}>Sales &amp; tax analytics</Text>
+          </TouchableOpacity>
+        </View>
+
+        <Text style={{ fontSize: 11, fontWeight: '800', color: '#64748b', letterSpacing: 0.8, marginBottom: 6 }}>LIVE DESK &amp; WALLET</Text>
+        <View style={styles.opsGrid}>
+          <TouchableOpacity style={styles.opsTile} activeOpacity={0.7} onPress={() => navigation.navigate('TableAssignment', { profile })}>
+            <Text style={styles.opsTileTitle}>Tables &amp; Floor</Text>
+            <Text style={styles.opsTileSub}>QR &amp; capacity</Text>
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.opsTile} activeOpacity={0.7} onPress={() => navigation.navigate('Reports', { profile, initialSection: 'borzo' })}>
