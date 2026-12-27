@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useState, useEffect, useCallback } from 'react';
+import { useUiLanguage } from '../lib/uiCopy';
 import {
   View, Text, StyleSheet, ScrollView, RefreshControl,
   ActivityIndicator, TouchableOpacity, Platform, Modal,
@@ -38,6 +39,7 @@ const INVENTORY_UNITS = [
 ];
 
 export default function DashboardScreen({ route }) {
+  const { t } = useUiLanguage();
   const navigation = useNavigation();
   const profile = route?.params?.profile ?? {};
   const [restaurantId, setRestaurantId] = useState(
@@ -866,7 +868,7 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
         ) : recentOrdersSorted.length === 0 ? (
           <View style={styles.emptyCard}>
             <Ionicons name="receipt-outline" size={32} color="#cbd5e1" style={{ marginBottom: 6 }} />
-            <Text style={styles.emptyText}>No orders received today yet</Text>
+            <Text style={styles.emptyText}>{t('readyForOrders')}</Text>
           </View>
         ) : (
           recentOrdersSorted.map(order => {
@@ -1236,7 +1238,7 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
                 ) : dishRecipeIngredients.length === 0 ? (
                   <View style={{ paddingVertical: 16, alignItems: 'center' }}>
                     <Text style={{ fontSize: 13, color: '#64748b', textAlign: 'center' }}>
-                      No recipe ingredients mapped or dish was manually toggled off.
+                      {t('noRecipeOrOff')}
                     </Text>
                   </View>
                 ) : (
