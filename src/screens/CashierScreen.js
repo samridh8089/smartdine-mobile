@@ -12,6 +12,7 @@ import { fetchWithAuth } from '../lib/apiClient';
 import { mobileCache } from '../lib/mobileCache';
 import { CONFIG } from '../shared/config';
 import { COLORS, FONTS, RADIUS, SHADOWS, formatCurrency, timeAgo, getStatusColor, getStatusLabel } from '../lib/theme';
+import { printMobileReceiptBill } from '../lib/thermalPrinter';
 
 export default function CashierScreen({ route }) {
   const profile = route?.params?.profile ?? {};
@@ -599,9 +600,36 @@ export default function CashierScreen({ route }) {
             </ScrollView>
 
             {/* Settle Action Button */}
-            <View style={styles.modalFooter}>
+            <View style={[styles.modalFooter, { flexDirection: 'row', gap: 10 }]}>
               <TouchableOpacity
-                style={styles.settleBtn}
+                style={[styles.settleBtn, { backgroundColor: '#f1f5f9', flex: 0.45, paddingHorizontal: 10 }]}
+                onPress={() => {
+                  if (!selectedOrderForBill) return;
+                  printMobileReceiptBill({
+                    restaurantName: profile?.restaurants?.name || 'CleverOps POS',
+                    gstNumber: profile?.restaurants?.gst_number,
+                    billNumber: selectedOrderForBill.bill_number,
+                    formattedOrderId: getFormattedOrderId(selectedOrderForBill, profile?.restaurants?.name || '', orders),
+                    tableLabel: selectedOrderForBill.order_type === 'takeaway' ? 'TAKEAWAY' : (selectedOrderForBill.table_name || 'DINE-IN'),
+                    timestamp: new Date(selectedOrderForBill.created_at || Date.now()).toLocaleString(),
+                    items: (selectedOrderForBill.order_items || []).map((it) => ({
+                      name: getItemName(it),
+                      quantity: it.quantity || 1,
+                      price: it.price || 0,
+                    })),
+                    subtotal: billDetails?.subtotal || 0,
+                    discountAmount: billDetails?.discountAmount || 0,
+                    gstAmount: billDetails?.totalTax || 0,
+                    grandTotal: billDetails?.grandTotal || 0,
+                    paymentSummary: String(paymentMode || 'cash').toUpperCase(),
+                  });
+                }}
+              >
+                <Ionicons name="print-outline" size={18} color="#0f172a" style={{ marginRight: 4 }} />
+                <Text style={[styles.settleBtnText, { color: '#0f172a', fontSize: 13 }]}>Print</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.settleBtn, { flex: 1 }]}
                 disabled={settling}
                 onPress={() => handleSettleOrder(selectedOrderForBill?.id, paymentMode)}
               >

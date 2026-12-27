@@ -1,5 +1,27 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from './supabase';
 import { CONFIG } from '../shared/config';
+
+export const ACTIVE_OUTLET_STORAGE_KEY = '@smartdine_active_outlet_id';
+
+export async function getActiveOutletId() {
+  try {
+    const val = await AsyncStorage.getItem(ACTIVE_OUTLET_STORAGE_KEY);
+    return val ? String(val).trim() : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+export async function setActiveOutletId(outletId) {
+  try {
+    if (!outletId) {
+      await AsyncStorage.removeItem(ACTIVE_OUTLET_STORAGE_KEY);
+    } else {
+      await AsyncStorage.setItem(ACTIVE_OUTLET_STORAGE_KEY, String(outletId).trim());
+    }
+  } catch (_) {}
+}
 
 /**
  * Robust HTTP client with automatic Supabase JWT attachment and auto-refresh.
@@ -48,9 +70,11 @@ export async function fetchWithAuth(urlOrPath, options = {}) {
     : `${baseUrl.replace(/\/$/, '')}/${urlOrPath.replace(/^\//, '')}`;
 
   let token = await getValidAccessToken();
+  const activeOutletId = await getActiveOutletId();
 
   const headers = {
     'Content-Type': 'application/json',
+    ...(activeOutletId ? { 'x-restaurant-id': activeOutletId } : {}),
     ...(options.headers || {})
   };
 

@@ -19,9 +19,20 @@ export const supabase = createClient(
  * Shared helper to create a monitored Realtime channel with status callback.
  */
 export function createMonitoredChannel(channelName, table, filter, onData, onStatusChange) {
+  if (typeof supabase.getChannels === 'function') {
+    const existing = supabase.getChannels().find(
+      (c) => c?.topic === `realtime:${channelName}` || c?.topic === channelName
+    );
+    if (existing) {
+      try {
+        supabase.removeChannel(existing);
+      } catch (_) {}
+    }
+  }
+
   const channel = supabase.channel(channelName);
 
-  if (table && onData) {
+  if (table && onData && !channel.joinedOnce) {
     channel.on(
       'postgres_changes',
       { event: '*', schema: 'public', table, filter },

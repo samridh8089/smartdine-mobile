@@ -9,9 +9,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
-import { fetchWithAuth } from '../lib/apiClient';
+import { fetchWithAuth, setActiveOutletId } from '../lib/apiClient';
 import { COLORS } from '../lib/theme';
 import { getNotificationDiagnostics } from '../lib/notifications';
+import { getMobilePrinterConfig, saveMobilePrinterConfig, printMobileReceiptBill } from '../lib/thermalPrinter';
 
 const MAX_MOBILE_GAME_STAGE = 50;
 
@@ -110,17 +111,47 @@ export default function AccountScreen({ route }) {
   const [newCouponType, setNewCouponType] = useState('percentage');
   const [savingCoupon, setSavingCoupon] = useState(false);
 
+  // Mobile Thermal Printer Settings
+  const [printerModalVisible, setPrinterModalVisible] = useState(false);
+  const [printerMode, setPrinterMode] = useState('rawbt');
+  const [printerWidth, setPrinterWidth] = useState('80mm');
+  const [printerAutoKot, setPrinterAutoKot] = useState(false);
+
+  // Multi-Outlet Switcher State
+  const [outlets, setOutlets] = useState([]);
+  const [outletModalVisible, setOutletModalVisible] = useState(false);
+  const [switchingOutlet, setSwitchingOutlet] = useState(false);
+
   useEffect(() => {
+    let active = true;
+    async function loadOutlets() {
+      try {
+        const res = await fetchWithAuth('/api/staff/outlets');
+        if (res.ok) {
+          const json = await res.json();
+          if (active && Array.isArray(json.outlets)) {
+            setOutlets(json.outlets);
+          }
+        }
+      } catch (_) {}
+    }
+    loadOutlets();
+    return () => { active = false; };
+  }, [restaurantId]);
+
+  useEffect(() => {
+    let active = true;
     async function loadRest() {
       if (!restaurantId) return;
       const { data } = await supabase.from('restaurants').select('*').eq('id', restaurantId).maybeSingle();
-      if (data) setRestaurantData(data);
+      if (active && data) setRestaurantData(data);
     }
     loadRest();
 
     if (restaurantId) {
+      const channelName = `account-rest-${restaurantId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const channel = supabase
-        .channel(`account-rest-${restaurantId}`)
+        .channel(channelName)
         .on('postgres_changes', {
           event: 'UPDATE',
           schema: 'public',
@@ -128,14 +159,18 @@ export default function AccountScreen({ route }) {
           filter: `id=eq.${restaurantId}`
         }, (payload) => {
           console.log('[AccountScreen] Realtime restaurant update:', payload.new);
-          if (payload.new) setRestaurantData(payload.new);
+          if (active && payload.new) setRestaurantData(payload.new);
         })
         .subscribe();
 
       return () => {
+        active = false;
         supabase.removeChannel(channel);
       };
     }
+    return () => {
+      active = false;
+    };
   }, [restaurantId]);
 
   const role = (profile.role || 'OWNER').toUpperCase();
@@ -546,6 +581,26 @@ export default function AccountScreen({ route }) {
           </Text>
         </View>
 
+        {/* Multi-Outlet Switcher (shown only when user has 2+ authorized branches) */}
+        {outlets.length > 1 && (
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionTitle}>ACTIVE BRANCH / OUTLET</Text>
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={() => setOutletModalVisible(true)}
+            >
+              <View style={[styles.menuIconBg, { backgroundColor: '#ecfdf5' }]}>
+                <Ionicons name="storefront-outline" size={20} color="#059669" />
+              </View>
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.menuItemText}>Switch Outlet ({outlets.length})</Text>
+                <Text style={styles.menuItemSub} numberOfLines={1}>Current: {restaurantName}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
+            </TouchableOpacity>
+          </View>
+        )}
+
         {/* Subscription & Billing Section (Owner Only) */}
         {isOwner && (
           <View style={styles.sectionCard}>
@@ -678,6 +733,28 @@ export default function AccountScreen({ route }) {
               <View style={{ flex: 1, marginLeft: 12 }}>
                 <Text style={styles.menuItemText}>Restaurant Settings</Text>
                 <Text style={styles.menuItemSub}>Name, contact, GSTIN & defaults</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
+            </TouchableOpacity>
+          )}
+
+          {isOwner && (
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={async () => {
+                const cfg = await getMobilePrinterConfig();
+                setPrinterMode(cfg.mode);
+                setPrinterWidth(cfg.paperWidth);
+                setPrinterAutoKot(cfg.autoPrintKot);
+                setPrinterModalVisible(true);
+              }}
+            >
+              <View style={[styles.menuIconBg, { backgroundColor: '#ecfdf5' }]}>
+                <Ionicons name="print-outline" size={20} color="#059669" />
+              </View>
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.menuItemText}>Thermal Printers</Text>
+                <Text style={styles.menuItemSub}>RawBT Bluetooth/USB & 58mm/80mm KOT</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
             </TouchableOpacity>
@@ -1541,6 +1618,208 @@ export default function AccountScreen({ route }) {
                 )}
               </TouchableOpacity>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Thermal Printer Settings Modal */}
+      <Modal
+        visible={printerModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPrinterModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Thermal Printer Setup</Text>
+            <Text style={styles.modalSub}>Configure 1-tap RawBT ESC/POS or Share printing.</Text>
+
+            <Text style={styles.fieldLabel}>PRINT DRIVER MODE</Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {[
+                { id: 'rawbt', label: 'RawBT (Bluetooth/USB)' },
+                { id: 'share', label: 'System Share' },
+              ].map((opt) => (
+                <TouchableOpacity
+                  key={opt.id}
+                  onPress={() => setPrinterMode(opt.id)}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 10,
+                    paddingHorizontal: 8,
+                    borderRadius: 10,
+                    borderWidth: 1.5,
+                    borderColor: printerMode === opt.id ? COLORS.primary : '#e2e8f0',
+                    backgroundColor: printerMode === opt.id ? '#ecfdf5' : '#f8fafc',
+                    alignItems: 'center',
+                  }}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: printerMode === opt.id ? COLORS.primary : '#475569' }}>
+                    {opt.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={styles.fieldLabel}>PAPER ROLL WIDTH</Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {['80mm', '58mm'].map((w) => (
+                <TouchableOpacity
+                  key={w}
+                  onPress={() => setPrinterWidth(w)}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 10,
+                    borderRadius: 10,
+                    borderWidth: 1.5,
+                    borderColor: printerWidth === w ? COLORS.primary : '#e2e8f0',
+                    backgroundColor: printerWidth === w ? '#ecfdf5' : '#f8fafc',
+                    alignItems: 'center',
+                  }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: printerWidth === w ? COLORS.primary : '#475569' }}>
+                    {w}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <TouchableOpacity
+              onPress={() => setPrinterAutoKot(!printerAutoKot)}
+              style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, paddingVertical: 8 }}
+            >
+              <Text style={{ fontSize: 13, fontWeight: '600', color: '#0f172a', flex: 1 }}>Auto-Print KOT on Accept</Text>
+              <Ionicons name={printerAutoKot ? 'checkbox' : 'square-outline'} size={22} color={printerAutoKot ? COLORS.primary : '#94a3b8'} />
+            </TouchableOpacity>
+
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 16 }}>
+              <TouchableOpacity
+                onPress={() => {
+                  printMobileReceiptBill({
+                    restaurantName: restaurantData?.name || 'CleverOps POS',
+                    formattedOrderId: 'TEST-001',
+                    tableLabel: `${printerWidth} Test`,
+                    timestamp: new Date().toLocaleString(),
+                    items: [{ name: 'Filter Coffee', quantity: 1, price: 60 }],
+                    subtotal: 60,
+                    gstAmount: 3,
+                    grandTotal: 63,
+                    paymentSummary: 'TEST OK',
+                  });
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.primary }}>Test Print</Text>
+              </TouchableOpacity>
+
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <TouchableOpacity onPress={() => setPrinterModalVisible(false)} style={styles.cancelBtn}>
+                  <Text style={styles.cancelBtnText}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.saveBtn}
+                  onPress={async () => {
+                    await saveMobilePrinterConfig({ mode: printerMode, paperWidth: printerWidth, autoPrintKot: printerAutoKot });
+                    setPrinterModalVisible(false);
+                    Alert.alert('Saved', 'Mobile thermal printer configuration updated.');
+                  }}
+                >
+                  <Text style={styles.saveBtnText}>Save</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Multi-Outlet Switcher Modal */}
+      <Modal
+        visible={outletModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setOutletModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Switch Active Branch</Text>
+            <View style={{ gap: 8, maxHeight: 320 }}>
+              {outlets.map((outlet) => {
+                const isSelected = outlet.id === restaurantId;
+                return (
+                  <TouchableOpacity
+                    key={outlet.id}
+                    disabled={switchingOutlet}
+                    onPress={async () => {
+                      if (isSelected) {
+                        setOutletModalVisible(false);
+                        return;
+                      }
+                      setSwitchingOutlet(true);
+                      try {
+                        await setActiveOutletId(outlet.id);
+                        const nextProfile = {
+                          ...profile,
+                          restaurant_id: outlet.id,
+                          restaurant_name: outlet.name,
+                          role: outlet.role || profile.role,
+                        };
+                        await AsyncStorage.setItem('@smartdine_auth_profile', JSON.stringify(nextProfile));
+                        await AsyncStorage.setItem('@smartdine_restaurant_id', String(outlet.id));
+                        const roleKey = String(nextProfile.role || 'owner').toLowerCase();
+                        const routeMap = {
+                          chef: 'KitchenApp',
+                          head_chef: 'KitchenApp',
+                          kitchen: 'KitchenApp',
+                          kitchen_helper: 'KitchenApp',
+                          waiter: 'WaiterApp',
+                          captain: 'WaiterApp',
+                          cashier: 'CashierApp',
+                          rider: 'RiderApp',
+                          delivery: 'RiderApp',
+                          delivery_boy: 'RiderApp',
+                          supervisor: 'SupervisorApp',
+                          manager: 'OwnerWebApp',
+                          owner: 'OwnerWebApp',
+                          super_admin: 'SuperAdmin',
+                        };
+                        const targetScreen = routeMap[roleKey] || 'MainApp';
+                        setOutletModalVisible(false);
+                        navigation.reset({ index: 0, routes: [{ name: targetScreen, params: { profile: nextProfile } }] });
+                      } catch (err) {
+                        Alert.alert('Switch Failed', err?.message || 'Could not switch outlet');
+                      } finally {
+                        setSwitchingOutlet(false);
+                      }
+                    }}
+                    style={{
+                      padding: 12,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: isSelected ? COLORS.primary : '#e2e8f0',
+                      backgroundColor: isSelected ? '#ecfdf5' : '#f8fafc',
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                    }}
+                  >
+                    <View style={{ flex: 1, paddingRight: 8 }}>
+                      <Text style={{ fontSize: 13, fontWeight: '800', color: '#0f172a' }}>
+                        {outlet.name} {outlet.is_headquarters ? '(HQ)' : ''}
+                      </Text>
+                      <Text style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                        {(outlet.branch_code || outlet.role || 'branch').toUpperCase()}
+                      </Text>
+                    </View>
+                    {isSelected && <Ionicons name="checkmark-circle" size={20} color={COLORS.primary} />}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <TouchableOpacity
+              onPress={() => setOutletModalVisible(false)}
+              style={[styles.cancelBtn, { marginTop: 14, width: '100%', alignItems: 'center' }]}
+            >
+              <Text style={styles.cancelBtnText}>Close</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </Modal>

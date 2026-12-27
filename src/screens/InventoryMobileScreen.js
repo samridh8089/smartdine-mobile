@@ -21,6 +21,9 @@ import {
   scaleRecipeIngredients
 } from '../lib/portionScaling';
 import RecipeBulkPurchaseModal from '../components/RecipeBulkPurchaseModal';
+import SupplierBillOcrModal from '../components/SupplierBillOcrModal';
+import PurchaseErpModal from '../components/PurchaseErpModal';
+import StockTakeLeakageView from '../components/StockTakeLeakageView';
 import { ProgressStripeButton } from '../components/SpringMotion';
 
 const INVENTORY_CATEGORIES = [
@@ -176,6 +179,8 @@ export default function InventoryMobileScreen({ route, navigation }) {
   const [aiDraftRecipe, setAiDraftRecipe] = useState(null);
   const [aiRecipeLang, setAiRecipeLang] = useState('english');
   const [showBatchPlannerModal, setShowBatchPlannerModal] = useState(false);
+  const [showBillOcrModal, setShowBillOcrModal] = useState(false);
+  const [showPurchaseErpModal, setShowPurchaseErpModal] = useState(false);
 
   const isOwnerOrManager = profile.role === 'owner' || profile.role === 'manager' || profile.role === 'super_admin';
 
@@ -1741,9 +1746,24 @@ export default function InventoryMobileScreen({ route, navigation }) {
             Recipes ({recipes.length})
           </Text>
         </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.tabBtn, activeTab === 'audit' && styles.tabBtnActive]}
+          onPress={() => setActiveTab('audit')}
+        >
+          <MaterialCommunityIcons
+            name="clipboard-check-outline"
+            size={16}
+            color={activeTab === 'audit' ? '#dc2626' : '#64748b'}
+          />
+          <Text style={[styles.tabBtnText, activeTab === 'audit' && { color: '#dc2626', fontWeight: '700' }]}>
+            Audit
+          </Text>
+        </TouchableOpacity>
       </View>
 
       {/* Search Bar */}
+      {activeTab !== 'audit' && (
       <View style={styles.searchContainer}>
         <Ionicons name="search-outline" size={18} color="#94a3b8" style={{ marginRight: 8 }} />
         <TextInput
@@ -1765,6 +1785,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
           </TouchableOpacity>
         )}
       </View>
+      )}
 
       {/* Main List Rendering */}
       {loading ? (
@@ -1794,6 +1815,53 @@ export default function InventoryMobileScreen({ route, navigation }) {
                 <Text style={[styles.stockValueAmount, { color: '#dc2626' }]}>{outOfStockCount}</Text>
                 <Text style={styles.stockValueSub}>0 Qty Items</Text>
               </View>
+            </View>
+          )}
+
+          {isOwnerOrManager && (
+            <View style={{ flexDirection: 'row', gap: 8, marginHorizontal: 16, marginTop: 8 }}>
+              <TouchableOpacity
+                style={{
+                  flex: 1,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  paddingVertical: 9,
+                  paddingHorizontal: 10,
+                  borderRadius: 10,
+                  backgroundColor: '#eff6ff',
+                  borderWidth: 1,
+                  borderColor: '#bfdbfe',
+                }}
+                onPress={() => setShowBillOcrModal(true)}
+              >
+                <Ionicons name="camera-outline" size={15} color="#0284c7" />
+                <Text style={{ fontSize: 12, fontWeight: '700', color: '#0284c7' }}>
+                  Scan Bill (AI)
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={{
+                  flex: 1,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  paddingVertical: 9,
+                  paddingHorizontal: 10,
+                  borderRadius: 10,
+                  backgroundColor: '#f8fafc',
+                  borderWidth: 1,
+                  borderColor: '#cbd5e1',
+                }}
+                onPress={() => setShowPurchaseErpModal(true)}
+              >
+                <Ionicons name="document-text-outline" size={15} color="#0f172a" />
+                <Text style={{ fontSize: 12, fontWeight: '700', color: '#0f172a' }}>
+                  PO · Vendors · Expiry
+                </Text>
+              </TouchableOpacity>
             </View>
           )}
 
@@ -1852,6 +1920,11 @@ export default function InventoryMobileScreen({ route, navigation }) {
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadInventoryData(); }} />}
           />
         )
+      ) : activeTab === 'audit' ? (
+        <StockTakeLeakageView
+          restaurantId={restaurantId}
+          onCommitted={loadInventoryData}
+        />
       ) : (
         <FlatList
           data={menuItems.filter(mi => (mi.name || '').toLowerCase().includes(searchQuery.toLowerCase()))}
@@ -2811,6 +2884,22 @@ export default function InventoryMobileScreen({ route, navigation }) {
         menuItems={menuItems}
         inventoryItems={inventoryItems}
         onSuccess={loadInventoryData}
+      />
+      <SupplierBillOcrModal
+        visible={showBillOcrModal}
+        onClose={() => setShowBillOcrModal(false)}
+        restaurantId={restaurantId}
+        inventoryItems={inventoryItems}
+        onSuccess={loadInventoryData}
+      />
+      <PurchaseErpModal
+        visible={showPurchaseErpModal}
+        onClose={() => setShowPurchaseErpModal(false)}
+        restaurantId={restaurantId}
+        restaurantName={profile?.restaurants?.name || profile?.restaurant_name || ''}
+        inventoryItems={inventoryItems}
+        onOpenOcrModal={() => setShowBillOcrModal(true)}
+        onStockChanged={loadInventoryData}
       />
     </SafeAreaView>
   );

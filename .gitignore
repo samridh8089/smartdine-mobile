@@ -45,3 +45,4 @@ dist-android/
 dist-rider/
 
 firebase-service-account*.json
+dump_*.xml

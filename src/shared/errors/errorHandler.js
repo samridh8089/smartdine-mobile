@@ -16,17 +16,34 @@ function parseSentryDsn(dsn) {
   }
 }
 
+export function sanitizeMobileErrorText(input) {
+  return String(input || 'Unknown mobile error')
+    .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[REDACTED_EMAIL]')
+    .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer [REDACTED]')
+    .replace(/rzp_(live|test)_[A-Za-z0-9]+/g, 'rzp_$1_[REDACTED]')
+    .replace(/(^|[^\d])(?:\+91[-\s]?)?[6-9]\d{9}(?!\d)/g, '$1[REDACTED_PHONE]');
+}
+
 export function reportMobileErrorToSentry(context, error, extra = {}) {
   try {
-    const rawMsg = error?.message || String(error || 'Unknown mobile error');
-    const safeMsg = rawMsg.replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]');
+    const isDevRuntime = typeof __DEV__ !== 'undefined' && Boolean(__DEV__);
+    const allowLocalTelemetry =
+      typeof process !== 'undefined' &&
+      process?.env?.EXPO_PUBLIC_ENABLE_LOCAL_SENTRY === 'true';
+
+    if (isDevRuntime && !allowLocalTelemetry) {
+      return;
+    }
+
+    const safeMsg = sanitizeMobileErrorText(error?.message || String(error || 'Unknown mobile error'));
+    const sentryEnv = isDevRuntime ? 'development' : 'production';
 
     // Use @sentry/react-native if bundled in native binary
     try {
       const Sentry = require('@sentry/react-native');
       if (Sentry && typeof Sentry.captureException === 'function') {
         Sentry.captureException(error instanceof Error ? error : new Error(safeMsg), {
-          tags: { context },
+          tags: { context, environment: sentryEnv },
           extra,
         });
         return;
@@ -46,6 +63,7 @@ export function reportMobileErrorToSentry(context, error, extra = {}) {
       body: JSON.stringify({
         platform: 'javascript',
         level: 'error',
+        environment: sentryEnv,
         logger: context,
         message: safeMsg,
         extra,

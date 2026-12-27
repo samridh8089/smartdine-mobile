@@ -200,6 +200,10 @@ const STRIP_FILLER_TOKENS = new Set([
   'leaves',
   'nut',
   'nuts',
+  'loose',
+  'bulk',
+  'local',
+  'branded',
   'for',
   'garnish',
   'to',
@@ -305,14 +309,33 @@ const HINGLISH_PHRASE_RULES = [
   [/\buntil fluffy\b/gi, 'fluffy hone tak']
 ];
 
+const GENERIC_PAREN_QUALIFIERS = new Set([
+  'loose', 'fresh', 'raw', 'whole', 'bulk', 'local', 'branded', 'regular',
+  'small', 'medium', 'large', 'unsalted', 'salted', 'pack', 'packet', 'pkt',
+  'piece', 'pieces', 'pcs', 'pc', 'box', 'bottle', 'bag', 'pouch', 'tin',
+  'can', 'jar', 'crate', 'tray', 'carton', 'roll', 'kg', 'kgs', 'g', 'gm',
+  'gms', 'gram', 'grams', 'l', 'ltr', 'litre', 'litres', 'liter', 'liters', 'ml',
+]);
+
+function extractStructuredVariants(rawName) {
+  const full = (rawName || '').trim().toLowerCase();
+  if (!full) return { full: '', withoutParen: '', parenAliases: [] };
+  const withoutParen = full.replace(/\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
+  const parenAliases = [];
+  for (const m of full.matchAll(/\(([^)]+)\)/g)) {
+    const inner = String(m[1] || '').trim();
+    if (!inner || /^\d/.test(inner) || GENERIC_PAREN_QUALIFIERS.has(inner)) continue;
+    parenAliases.push(inner);
+  }
+  return { full, withoutParen, parenAliases };
+}
+
 function extractNameVariants(rawName) {
-  const clean = (rawName || '').trim().toLowerCase();
-  if (!clean) return [];
-  const variants = new Set([clean]);
-  const parenMatch = clean.match(/\(([^)]+)\)/);
-  if (parenMatch && parenMatch[1]) variants.add(parenMatch[1].trim());
-  const withoutParen = clean.replace(/\([^)]*\)/g, '').trim();
-  if (withoutParen) variants.add(withoutParen);
+  const parsed = extractStructuredVariants(rawName);
+  if (!parsed.full) return [];
+  const variants = new Set([parsed.full]);
+  if (parsed.withoutParen) variants.add(parsed.withoutParen);
+  for (const alias of parsed.parenAliases) variants.add(alias);
   return Array.from(variants);
 }
 
@@ -408,10 +431,23 @@ function tokensFuzzyEqual(keyA, keyB) {
 }
 
 export function findAliasMatchingInventoryItem(ingName, inventoryItems = []) {
-  const ingVariants = extractNameVariants(ingName);
-  if (ingVariants.length === 0) return null;
+  const ingParsed = extractStructuredVariants(ingName);
+  if (!ingParsed.full) return null;
 
-  for (const inv of inventoryItems || []) {
+  const list = inventoryItems || [];
+  for (const inv of list) {
+    const invParsed = extractStructuredVariants(inv.name || '');
+    if (invParsed.full && invParsed.full === ingParsed.full) return inv;
+  }
+  if (ingParsed.withoutParen) {
+    for (const inv of list) {
+      const invParsed = extractStructuredVariants(inv.name || '');
+      if (invParsed.withoutParen && invParsed.withoutParen === ingParsed.withoutParen) return inv;
+    }
+  }
+
+  const ingVariants = extractNameVariants(ingName);
+  for (const inv of list) {
     const invVariants = extractNameVariants(inv.name || '');
     for (const iv of ingVariants) {
       for (const nv of invVariants) {
@@ -421,7 +457,7 @@ export function findAliasMatchingInventoryItem(ingName, inventoryItems = []) {
   }
 
   const ingKeys = getAllCanonicalKeys(ingName);
-  for (const inv of inventoryItems || []) {
+  for (const inv of list) {
     const invKeys = getAllCanonicalKeys(inv.name || '');
     for (const ik of ingKeys) {
       for (const nk of invKeys) {
@@ -430,7 +466,7 @@ export function findAliasMatchingInventoryItem(ingName, inventoryItems = []) {
     }
   }
 
-  for (const inv of inventoryItems || []) {
+  for (const inv of list) {
     const invKeys = getAllCanonicalKeys(inv.name || '');
     for (const ik of ingKeys) {
       for (const nk of invKeys) {

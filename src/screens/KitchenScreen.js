@@ -19,6 +19,7 @@ import {
   COLORS, FONTS, RADIUS, SHADOWS, timeAgo, formatCurrency,
 } from '../lib/theme';
 import { mobileCache } from '../lib/mobileCache';
+import { getMobilePrinterConfig, printMobileKotTicket } from '../lib/thermalPrinter';
 
 const CANCEL_REASONS = [
   'Item Out of Stock',
@@ -420,6 +421,30 @@ export default function KitchenScreen({ route }) {
           if (res.ok && apiRes && (apiRes.success || apiRes.order || apiRes.batch)) {
             apiSuccess = true;
             optimisticBatches.current.delete(targetId);
+            if (newStatus === 'accepted') {
+              getMobilePrinterConfig()
+                .then((pCfg) => {
+                  if (pCfg.autoPrintKot) {
+                    const ord = batch.orders || {};
+                    return printMobileKotTicket({
+                      restaurantName: profile?.restaurants?.name || 'Kitchen',
+                      formattedOrderId: getFormattedOrderId({ ...ord, id: batch.order_id, created_at: batch.created_at }, profile?.restaurants?.name || '', []),
+                      kotNumber: ord.kot_number,
+                      batchNumber: batch.batch_number || 1,
+                      orderTypeLabel: ord.order_type === 'takeaway' ? 'TAKEAWAY' : (ord.order_type === 'delivery' ? 'DELIVERY' : 'DINE-IN'),
+                      tableLabel: ord.table_name || batch.table_name || 'Table',
+                      timestamp: new Date(batch.created_at || Date.now()).toLocaleTimeString(),
+                      items: (batch.order_items || []).map((it) => ({
+                        name: it.menu_item_name || it.name || 'Item',
+                        quantity: it.quantity || 1,
+                        notes: it.notes,
+                      })),
+                      cookingNotes: batch.special_instructions || ord.special_instructions || '',
+                    }, { silentOnly: true });
+                  }
+                })
+                .catch(() => {});
+            }
           } else if (shouldSkipDirectStatusFallback(res.status)) {
             skipDirectFallback = true;
             optimisticBatches.current.delete(targetId);
@@ -728,20 +753,46 @@ export default function KitchenScreen({ route }) {
           )}
 
           {batch.status === 'accepted' && (
-            <TouchableOpacity
-              style={[styles.btn, { backgroundColor: COLORS.primary, flex: 1 }]}
-              disabled={isBusy}
-              onPress={() => updateBatchStatus(batch, 'preparing')}
-            >
-              {isBusy ? (
-                <ActivityIndicator size="small" color="#fff" />
-              ) : (
-                <>
-                  <Ionicons name="restaurant-outline" size={18} color="#fff" style={{ marginRight: 6 }} />
-                  <Text style={styles.btnText}>Start Cooking</Text>
-                </>
-              )}
-            </TouchableOpacity>
+            <>
+              <TouchableOpacity
+                style={[styles.btn, { backgroundColor: '#f1f5f9', flex: 0.45, marginRight: 8 }]}
+                onPress={() => {
+                  const ord = batch.orders || {};
+                  printMobileKotTicket({
+                    restaurantName: profile?.restaurants?.name || 'Kitchen',
+                    formattedOrderId: getFormattedOrderId({ ...ord, id: batch.order_id, created_at: batch.created_at }, profile?.restaurants?.name || '', []),
+                    kotNumber: ord.kot_number,
+                    batchNumber: batch.batch_number || 1,
+                    orderTypeLabel: ord.order_type === 'takeaway' ? 'TAKEAWAY' : (ord.order_type === 'delivery' ? 'DELIVERY' : 'DINE-IN'),
+                    tableLabel: ord.table_name || batch.table_name || 'Table',
+                    timestamp: new Date(batch.created_at || Date.now()).toLocaleTimeString(),
+                    items: (batch.order_items || []).map((it) => ({
+                      name: it.menu_item_name || it.name || 'Item',
+                      quantity: it.quantity || 1,
+                      notes: it.notes,
+                    })),
+                    cookingNotes: batch.special_instructions || ord.special_instructions || '',
+                  });
+                }}
+              >
+                <Ionicons name="print-outline" size={16} color="#0f172a" style={{ marginRight: 4 }} />
+                <Text style={[styles.btnText, { color: '#0f172a' }]}>KOT</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.btn, { backgroundColor: COLORS.primary, flex: 1 }]}
+                disabled={isBusy}
+                onPress={() => updateBatchStatus(batch, 'preparing')}
+              >
+                {isBusy ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <>
+                    <Ionicons name="restaurant-outline" size={18} color="#fff" style={{ marginRight: 6 }} />
+                    <Text style={styles.btnText}>Start Cooking</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </>
           )}
 
           {batch.status === 'preparing' && (
