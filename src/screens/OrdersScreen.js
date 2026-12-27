@@ -103,6 +103,7 @@ export default function OrdersScreen({ route }) {
   const [deliveryQuoteState, setDeliveryQuoteState] = useState(null);
   const [deliveryQuoteLoading, setDeliveryQuoteLoading] = useState(false);
   const [selectedCourierProvider, setSelectedCourierProvider] = useState(null);
+  const [showPreAcceptModal, setShowPreAcceptModal] = useState(false);
 
   // ─── 2. useRef Declarations ───────────────────────────────────────────
   const selectedDateRef = useRef(selectedDate);
@@ -118,6 +119,7 @@ export default function OrdersScreen({ route }) {
   const inFlightOrderActionsRef = useRef(new Set());
   const loadSeqRef = useRef(0);
   const checkedAutoHealIdsRef = useRef(new Set());
+  const deliveryCheckOrderIdRef = useRef(null);
   const ordersRef = useRef(orders);
   ordersRef.current = orders;
 
@@ -303,8 +305,11 @@ export default function OrdersScreen({ route }) {
         } else if (json?.hasDispatch) {
           setDeliveryQuoteState(null);
         }
+        deliveryCheckOrderIdRef.current = order.id;
+        return json;
       }
     } catch (_) {}
+    return null;
   }, [restaurantId]);
 
   const handleMobileSendWaRiderLink = useCallback(async (order) => {
@@ -386,6 +391,8 @@ export default function OrdersScreen({ route }) {
   }, [selectedDate]);
 
   useEffect(() => {
+    setShowPreAcceptModal(false);
+    deliveryCheckOrderIdRef.current = null;
     setLastWaMagicUrl(null);
     setShowWaRiderBox(false);
     setDeliveryQuoteState(null);
@@ -1141,7 +1148,20 @@ export default function OrdersScreen({ route }) {
           <TouchableOpacity
             style={[styles.btn, { backgroundColor: COLORS.primary }]}
             disabled={actionLoading}
-            onPress={() => updateOrderStatus(order.id, 'accepted')}
+            onPress={() => {
+              if (isDeliveryOrderItem) {
+                const isFresh =
+                  deliveryCheckOrderIdRef.current === order.id &&
+                  Boolean(deliveryStatusState) &&
+                  !deliveryQuoteLoading;
+                setShowPreAcceptModal(true);
+                if (!isFresh) {
+                  loadDeliveryStatusForOrder(order);
+                }
+                return;
+              }
+              updateOrderStatus(order.id, 'accepted');
+            }}
           >
             <Ionicons name="checkmark-circle-outline" size={18} color="#fff" style={{ marginRight: 6 }} />
             <Text style={styles.btnText}>Accept Order</Text>
@@ -2084,7 +2104,73 @@ export default function OrdersScreen({ route }) {
                 );
               })()}
 
-              {getActionButtons(selectedOrder)}
+                        {(() => {
+                          if (selectedOrder.status !== 'new') return null;
+                          const oTypeL = String(selectedOrder.order_type || '').toLowerCase().trim();
+                          const oNotes = `${String(selectedOrder.takeaway_notes || '')} ${String(selectedOrder.special_instructions || '')}`;
+                          const isDelivOrder =
+                            oTypeL === 'delivery' ||
+                            String(selectedOrder.table_name || '').toLowerCase().includes('delivery') ||
+                            oNotes.includes('[DELIVERY]');
+                          if (!isDelivOrder) return null;
+                          const ownList = Array.isArray(deliveryStatusState?.availableRiders)
+                            ? deliveryStatusState.availableRiders
+                            : [];
+                          const candidates = Array.isArray(deliveryQuoteState?.candidates) ? deliveryQuoteState.candidates : [];
+                          const availCouriers = candidates.filter((c) => c.available);
+                          const has3p = availCouriers.length > 0;
+                          const ownCount = ownList.length;
+                          const noRidersAtAll =
+                            deliveryStatusState &&
+                            ownCount === 0 &&
+                            !deliveryQuoteLoading &&
+                            (deliveryStatusState.thirdPartyAvailable === false ||
+                              Boolean(deliveryQuoteState && !has3p));
+                          const summaryParts = [];
+                          availCouriers.forEach((c) => {
+                            summaryParts.push(`${c.provider === 'shiprocket_quick' ? 'Shiprocket' : 'Borzo'} ₹${c.totalWalletCost}`);
+                          });
+                          if (ownCount > 0) summaryParts.push(`Own Rider: ${ownCount}`);
+                          return (
+                            <View
+                              style={{
+                                backgroundColor: '#f8fafc',
+                                borderColor: noRidersAtAll ? '#94a3b8' : '#e2e8f0',
+                                borderWidth: 1,
+                                borderRadius: 10,
+                                padding: 10,
+                                marginBottom: 10,
+                                gap: 6,
+                              }}
+                            >
+                              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                                <Text style={{ fontSize: 11, fontWeight: '700', color: '#334155', flex: 1 }}>
+                                  {deliveryQuoteLoading
+                                    ? 'Checking rider availability...'
+                                    : noRidersAtAll
+                                    ? 'No riders available right now (Own: 0 · 3rd-party: N/A)'
+                                    : summaryParts.length > 0
+                                    ? `Riders Ready · ${summaryParts.join(' · ')}`
+                                    : 'Rider check ready'}
+                                </Text>
+                                <TouchableOpacity onPress={() => loadDeliveryStatusForOrder(selectedOrder)}>
+                                  <Text style={{ fontSize: 11, fontWeight: '800', color: '#0f172a', textDecorationLine: 'underline' }}>
+                                    Re-check
+                                  </Text>
+                                </TouchableOpacity>
+                              </View>
+                              {noRidersAtAll && (
+                                <TouchableOpacity onPress={() => setShowCancelModal(true)}>
+                                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#475569', textDecorationLine: 'underline' }}>
+                                    Cancel &amp; Refund Order
+                                  </Text>
+                                </TouchableOpacity>
+                              )}
+                            </View>
+                          );
+                        })()}
+
+                        {getActionButtons(selectedOrder)}
             </View>
           </View>
         </Modal>
@@ -2194,6 +2280,168 @@ export default function OrdersScreen({ route }) {
                 </TouchableOpacity>
               </ScrollView>
             )}
+          </View>
+        </View>
+      </Modal>
+
+      {/* Pre-Accept Rider Availability Check Modal (Monochrome) */}
+      <Modal
+        visible={showPreAcceptModal && Boolean(selectedOrder)}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setShowPreAcceptModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { padding: 18, backgroundColor: '#ffffff' }]}>
+            <Text style={[styles.modalTitle, { color: '#0f172a', marginBottom: 4 }]}>Rider Availability Check</Text>
+            <Text style={{ fontSize: 12, color: '#64748b', marginBottom: 12 }}>
+              Order accept karne se pehle rider availability confirm karein
+            </Text>
+
+            {(() => {
+              const isFresh =
+                selectedOrder &&
+                deliveryCheckOrderIdRef.current === selectedOrder.id &&
+                Boolean(deliveryStatusState) &&
+                !deliveryQuoteLoading;
+              const ownList = Array.isArray(deliveryStatusState?.availableRiders)
+                ? deliveryStatusState.availableRiders
+                : [];
+              const ownCount = ownList.length;
+              const cands = Array.isArray(deliveryQuoteState?.candidates) ? deliveryQuoteState.candidates : [];
+              const avail3p = cands.filter((c) => c.available);
+              const noRidersAtAll = Boolean(isFresh && ownCount === 0 && avail3p.length === 0);
+              const courierRows =
+                cands.length > 0
+                  ? cands
+                  : [
+                      {
+                        provider: 'borzo',
+                        courierPartnerName: 'Borzo',
+                        available: false,
+                        totalWalletCost: 0,
+                        reason: deliveryStatusState?.thirdPartyAvailable === false ? 'City locked' : 'Unavailable right now',
+                      },
+                      {
+                        provider: 'shiprocket_quick',
+                        courierPartnerName: 'Shiprocket Quick',
+                        available: false,
+                        totalWalletCost: 0,
+                        reason: deliveryStatusState?.thirdPartyAvailable === false ? 'City locked' : 'Unavailable right now',
+                      },
+                    ];
+
+              return (
+                <>
+                  {!isFresh ? (
+                    <View style={{ backgroundColor: '#f8fafc', borderColor: '#e2e8f0', borderWidth: 1, borderRadius: 10, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                      <ActivityIndicator size="small" color="#0f172a" />
+                      <Text style={{ fontSize: 12, fontWeight: '600', color: '#334155', flex: 1 }}>
+                        Own Riders, Borzo aur Shiprocket check ho raha hai...
+                      </Text>
+                    </View>
+                  ) : (
+                    <View style={{ gap: 10 }}>
+                      <View style={{ backgroundColor: '#f8fafc', borderColor: '#e2e8f0', borderWidth: 1, borderRadius: 10 }}>
+                        <View style={{ padding: 10, borderBottomWidth: 1, borderBottomColor: '#e2e8f0', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <View style={{ flex: 1, paddingRight: 8 }}>
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: '#0f172a' }}>Own Riders</Text>
+                            {ownList.length > 0 && (
+                              <Text style={{ fontSize: 11, color: '#64748b' }}>
+                                {ownList.map((r) => r.riderName).join(', ')}
+                              </Text>
+                            )}
+                          </View>
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: '#0f172a' }}>
+                            {ownCount > 0 ? `${ownCount} Active` : '0 Active'}
+                          </Text>
+                        </View>
+                        {courierRows.map((c, idx) => (
+                          <View
+                            key={c.provider}
+                            style={{
+                              padding: 10,
+                              borderBottomWidth: idx < courierRows.length - 1 ? 1 : 0,
+                              borderBottomColor: '#e2e8f0',
+                              flexDirection: 'row',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                            }}
+                          >
+                            <View style={{ flex: 1, paddingRight: 8 }}>
+                              <Text style={{ fontSize: 12, fontWeight: '700', color: '#0f172a' }}>
+                                {c.provider === 'shiprocket_quick' ? 'Shiprocket Quick' : c.courierPartnerName || 'Borzo'}
+                              </Text>
+                              {!c.available && c.reason ? (
+                                <Text style={{ fontSize: 11, color: '#64748b' }}>{c.reason}</Text>
+                              ) : null}
+                            </View>
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: c.available ? '#0f172a' : '#64748b' }}>
+                              {c.available ? `Available · ₹${c.totalWalletCost}` : 'Unavailable'}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+
+                      {noRidersAtAll && (
+                        <View style={{ backgroundColor: '#f1f5f9', borderColor: '#cbd5e1', borderWidth: 1, borderRadius: 10, padding: 10 }}>
+                          <Text style={{ fontSize: 11, fontWeight: '600', color: '#334155' }}>
+                            Abhi koi bhi rider available nahi hai (Own Riders: 0, Borzo/Shiprocket: Unavailable). Order accept karne par delivery assign karne me dikkat aa sakti hai.
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                  )}
+
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 16, gap: 8 }}>
+                    <TouchableOpacity
+                      disabled={!isFresh && deliveryQuoteLoading}
+                      onPress={() => selectedOrder && loadDeliveryStatusForOrder(selectedOrder)}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: '#334155', textDecorationLine: 'underline' }}>
+                        Re-check
+                      </Text>
+                    </TouchableOpacity>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <TouchableOpacity
+                        style={[
+                          styles.modalBtn,
+                          noRidersAtAll
+                            ? { backgroundColor: '#0f172a' }
+                            : { backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#cbd5e1' },
+                        ]}
+                        onPress={() => {
+                          setShowPreAcceptModal(false);
+                          setShowCancelModal(true);
+                        }}
+                      >
+                        <Text style={{ color: noRidersAtAll ? '#ffffff' : '#334155', fontWeight: '700', fontSize: 12 }}>
+                          Cancel &amp; Refund
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        disabled={!isFresh || actionLoading}
+                        style={[
+                          styles.modalBtn,
+                          noRidersAtAll
+                            ? { backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#cbd5e1', opacity: (!isFresh || actionLoading) ? 0.5 : 1 }
+                            : { backgroundColor: '#0f172a', opacity: (!isFresh || actionLoading) ? 0.5 : 1 },
+                        ]}
+                        onPress={() => {
+                          if (!selectedOrder) return;
+                          setShowPreAcceptModal(false);
+                          updateOrderStatus(selectedOrder.id, 'accepted');
+                        }}
+                      >
+                        <Text style={{ color: noRidersAtAll ? '#0f172a' : '#ffffff', fontWeight: '700', fontSize: 12 }}>
+                          {noRidersAtAll ? 'Accept Anyway' : 'Confirm & Accept'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                </>
+              );
+            })()}
           </View>
         </View>
       </Modal>
