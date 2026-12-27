@@ -1,4 +1,5 @@
 import React, { useState, useRef, useMemo, useCallback, useEffect } from 'react';
+import { useUiLanguage } from '../lib/uiCopy';
 import {
   View,
   Text,
@@ -103,6 +104,7 @@ function getFormattedRiderOrderId(order) {
 }
 
 export default function RiderScreen({ navigation, route }) {
+  const { t } = useUiLanguage();
   // 1. useState (strict hook ordering)
   const [resolvedProfile, setResolvedProfile] = useState(() => route?.params?.profile ?? {});
   const [orders, setOrders] = useState([]);
@@ -1082,7 +1084,7 @@ export default function RiderScreen({ navigation, route }) {
             <View style={styles.emptyBox}>
               <MaterialCommunityIcons name="package-variant" size={40} color="#cbd5e1" style={{ marginBottom: 8 }} />
               <Text style={styles.emptyTitle}>
-                {tab === 'active' ? 'No active deliveries' : 'No delivered orders in selected range'}
+                {tab === 'active' ? t('allCaughtUp') : t('deliveredOrdersHere')}
               </Text>
               {syncDiag ? (
                 <Text style={{ marginTop: 8, fontSize: 11, color: '#94a3b8', textAlign: 'center', paddingHorizontal: 16 }}>

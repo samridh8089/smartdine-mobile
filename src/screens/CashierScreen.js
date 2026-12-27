@@ -1,5 +1,6 @@
 import { getFormattedOrderId, getAuthoritativeOrderTotal, mergeOptimisticOrders, getOrderDiscountDetails, shouldSkipDirectStatusFallback } from '../lib/orderUtils';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { useUiLanguage } from '../lib/uiCopy';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
   ActivityIndicator, RefreshControl, Platform, Alert,
@@ -15,6 +16,7 @@ import { COLORS, FONTS, RADIUS, SHADOWS, formatCurrency, timeAgo, getStatusColor
 import { printMobileReceiptBill } from '../lib/thermalPrinter';
 
 export default function CashierScreen({ route }) {
+  const { t } = useUiLanguage();
   const profile = route?.params?.profile ?? {};
   const restaurantId = profile?.restaurant_id;
 
@@ -439,7 +441,7 @@ export default function CashierScreen({ route }) {
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Ionicons name="card-outline" size={48} color="#cbd5e1" style={{ marginBottom: 12 }} />
-              <Text style={styles.emptyText}>No orders in this cashier view</Text>
+              <Text style={styles.emptyText}>{t('allSettled')}</Text>
             </View>
           }
         />

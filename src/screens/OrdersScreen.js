@@ -1,5 +1,6 @@
 import { getFormattedOrderId, getAuthoritativeOrderTotal, mergeOptimisticOrders, getOrderDiscountDetails, MOBILE_STATUS_RANK, shouldSkipDirectStatusFallback, formatCustomerRequestDisplay, isRazorpayPaidOrder, willAutoCompleteOnServe } from '../lib/orderUtils';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useUiLanguage } from '../lib/uiCopy';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
   ActivityIndicator, ScrollView, RefreshControl, Platform,
@@ -58,6 +59,7 @@ function parseMobileRefundDetails(order) {
 }
 
 export default function OrdersScreen({ route }) {
+  const { t } = useUiLanguage();
   const navigation = useNavigation();
   const profile = route?.params?.profile ?? {};
   // ─── 1. useState Declarations ─────────────────────────────────────────
@@ -1517,7 +1519,7 @@ export default function OrdersScreen({ route }) {
               ListEmptyComponent={
                 <View style={styles.emptyContainer}>
                   <Ionicons name="receipt-outline" size={48} color="#cbd5e1" style={{ marginBottom: 12 }} />
-                  <Text style={styles.emptyText}>No orders found</Text>
+                  <Text style={styles.emptyText}>{t('ordersAppearHere')}</Text>
                 </View>
               }
             />
@@ -1588,7 +1590,7 @@ export default function OrdersScreen({ route }) {
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Ionicons name="checkmark-circle-outline" size={48} color="#cbd5e1" style={{ marginBottom: 12 }} />
-              <Text style={styles.emptyText}>No pending customer calls</Text>
+              <Text style={styles.emptyText}>{t('allClear')}</Text>
             </View>
           }
         />
@@ -1691,7 +1693,7 @@ export default function OrdersScreen({ route }) {
                       </Text>
                       {orderReviews.length === 0 ? (
                         <Text style={{ fontSize: 12, color: '#64748b' }}>
-                          No dish review submitted for this order yet.
+                          {t('awaitingReview')}
                         </Text>
                       ) : (
                         orderReviews.map((rev) => (
@@ -2148,7 +2150,7 @@ export default function OrdersScreen({ route }) {
                                   {deliveryQuoteLoading
                                     ? 'Checking rider availability...'
                                     : noRidersAtAll
-                                    ? 'No riders available right now (Own: 0 · 3rd-party: N/A)'
+                                    ? t('noRidersAvailable')
                                     : summaryParts.length > 0
                                     ? `Riders Ready · ${summaryParts.join(' · ')}`
                                     : 'Rider check ready'}
@@ -2295,7 +2297,7 @@ export default function OrdersScreen({ route }) {
           <View style={[styles.modalContent, { padding: 18, backgroundColor: '#ffffff' }]}>
             <Text style={[styles.modalTitle, { color: '#0f172a', marginBottom: 4 }]}>Rider Availability Check</Text>
             <Text style={{ fontSize: 12, color: '#64748b', marginBottom: 12 }}>
-              Order accept karne se pehle rider availability confirm karein
+              Check rider availability
             </Text>
 
             {(() => {
@@ -2386,7 +2388,7 @@ export default function OrdersScreen({ route }) {
                       {noRidersAtAll && (
                         <View style={{ backgroundColor: '#f1f5f9', borderColor: '#cbd5e1', borderWidth: 1, borderRadius: 10, padding: 10 }}>
                           <Text style={{ fontSize: 11, fontWeight: '600', color: '#334155' }}>
-                            Abhi koi bhi rider available nahi hai (Own Riders: 0, Borzo/Shiprocket: Unavailable). Order accept karne par delivery assign karne me dikkat aa sakti hai.
+                            Own, Borzo &amp; Shiprocket unavailable — rider assign karne me dikkat ho sakti hai.
                           </Text>
                         </View>
                       )}

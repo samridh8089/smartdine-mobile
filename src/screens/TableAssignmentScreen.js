@@ -376,7 +376,7 @@ export default function TableAssignmentScreen({ route, navigation }) {
             ASSIGNED TABLES ({assignedToThisWaiter.length})
           </Text>
           {assignedToThisWaiter.length === 0 ? (
-            <Text style={styles.noTablesText}>No tables assigned yet.</Text>
+            <Text style={styles.noTablesText}>Assign tables below</Text>
           ) : (
             <Text style={{ fontSize: 12, fontWeight: '600', color: '#334155', marginTop: 2 }}>
               {assignedToThisWaiter.map(a => a.table_name || 'Table').join(' · ')}
@@ -473,7 +473,7 @@ export default function TableAssignmentScreen({ route, navigation }) {
           ListEmptyComponent={
             <View style={styles.centerBox}>
               <MaterialCommunityIcons name="table-chair" size={48} color="#94a3b8" />
-              <Text style={styles.emptyTitle}>No Tables</Text>
+              <Text style={styles.emptyTitle}>Add tables first</Text>
             </View>
           }
         />
@@ -487,7 +487,7 @@ export default function TableAssignmentScreen({ route, navigation }) {
           ListEmptyComponent={
             <View style={styles.centerBox}>
               <MaterialCommunityIcons name="account-group-outline" size={48} color="#94a3b8" />
-              <Text style={styles.emptyTitle}>No Waiters</Text>
+              <Text style={styles.emptyTitle}>Add waiters first</Text>
             </View>
           }
         />

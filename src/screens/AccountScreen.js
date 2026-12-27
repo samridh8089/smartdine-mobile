@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useState, useEffect } from 'react';
+import { useUiLanguage } from '../lib/uiCopy';
 import {
   View, Text, StyleSheet, TouchableOpacity, Alert,
   ActivityIndicator, Modal, TextInput, ScrollView, Linking,
@@ -54,6 +55,7 @@ function isMobileMilestoneStage(stageNum, finalStage) {
 }
 
 export default function AccountScreen({ route }) {
+  const { lang: uiLang, setLanguage: setUiLang, t } = useUiLanguage();
   const profile = route?.params?.profile ?? {};
   const navigation = useNavigation();
   const restaurantId = profile.restaurant_id || profile.restaurants?.id;
@@ -581,10 +583,51 @@ export default function AccountScreen({ route }) {
           </Text>
         </View>
 
+        {/* Per-Device Language Toggle */}
+        <View style={styles.sectionCard}>
+          <Text style={styles.sectionTitle}>{t('langSection')}</Text>
+          <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingBottom: 12 }}>
+            <TouchableOpacity
+              onPress={() => setUiLang('en')}
+              activeOpacity={0.8}
+              style={{
+                flex: 1,
+                paddingVertical: 10,
+                borderRadius: 12,
+                alignItems: 'center',
+                borderWidth: 1,
+                borderColor: uiLang === 'en' ? '#0f172a' : '#e2e8f0',
+                backgroundColor: uiLang === 'en' ? '#0f172a' : '#f8fafc',
+              }}
+            >
+              <Text style={{ fontSize: 13, fontWeight: '700', color: uiLang === 'en' ? '#ffffff' : '#475569' }}>
+                English
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setUiLang('hi')}
+              activeOpacity={0.8}
+              style={{
+                flex: 1,
+                paddingVertical: 10,
+                borderRadius: 12,
+                alignItems: 'center',
+                borderWidth: 1,
+                borderColor: uiLang === 'hi' ? '#0f172a' : '#e2e8f0',
+                backgroundColor: uiLang === 'hi' ? '#0f172a' : '#f8fafc',
+              }}
+            >
+              <Text style={{ fontSize: 13, fontWeight: '700', color: uiLang === 'hi' ? '#ffffff' : '#475569' }}>
+                Hinglish
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
         {/* Multi-Outlet Switcher (shown only when user has 2+ authorized branches) */}
         {outlets.length > 1 && (
           <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>ACTIVE BRANCH / OUTLET</Text>
+            <Text style={styles.sectionTitle}>{t('branchSection')}</Text>
             <TouchableOpacity
               style={styles.menuItem}
               onPress={() => setOutletModalVisible(true)}
@@ -604,7 +647,7 @@ export default function AccountScreen({ route }) {
         {/* Subscription & Billing Section (Owner Only) */}
         {isOwner && (
           <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>SUBSCRIPTION & BILLING</Text>
+            <Text style={styles.sectionTitle}>{t('billingSection')}</Text>
             <TouchableOpacity
               style={styles.menuItem}
               onPress={() => navigation.navigate('Subscription', { profile })}
@@ -613,7 +656,7 @@ export default function AccountScreen({ route }) {
                 <Ionicons name="card-outline" size={20} color="#0284c7" />
               </View>
               <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={styles.menuItemText}>Subscription & Plans</Text>
+                <Text style={styles.menuItemText}>{t('subPlans')}</Text>
                 <Text style={styles.menuItemSub}>Active: {planName} Plan · Razorpay Billing</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
@@ -627,7 +670,7 @@ export default function AccountScreen({ route }) {
                 <Ionicons name="receipt-outline" size={20} color="#16a34a" />
               </View>
               <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={styles.menuItemText}>Payment History</Text>
+                <Text style={styles.menuItemText}>{t('paymentHistory')}</Text>
                 <Text style={styles.menuItemSub}>Invoices & Razorpay transaction receipts</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
@@ -638,7 +681,7 @@ export default function AccountScreen({ route }) {
         {/* Quick Management Links (for Owner / Manager / Supervisor) */}
         {isManagement && (
           <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>OPERATIONAL TOOLS</Text>
+            <Text style={styles.sectionTitle}>{t('toolsSection')}</Text>
             <TouchableOpacity
               style={styles.menuItem}
               onPress={() => navigation.navigate('TableAssignment', { profile })}
@@ -647,7 +690,7 @@ export default function AccountScreen({ route }) {
                 <MaterialCommunityIcons name="table-chair" size={20} color={COLORS.primary} />
               </View>
               <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={styles.menuItemText}>Table Assignments</Text>
+                <Text style={styles.menuItemText}>{t('tableAssignments')}</Text>
                 <Text style={styles.menuItemSub}>Assign dining tables to waiters</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
@@ -661,7 +704,7 @@ export default function AccountScreen({ route }) {
                 <Ionicons name="people-outline" size={20} color="#1d4ed8" />
               </View>
               <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={styles.menuItemText}>Staff Management</Text>
+                <Text style={styles.menuItemText}>{t('staffMgmt')}</Text>
                 <Text style={styles.menuItemSub}>Manage logins, roles & active status</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
@@ -678,7 +721,7 @@ export default function AccountScreen({ route }) {
                 <Ionicons name="calendar-outline" size={20} color="#db2777" />
               </View>
               <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={styles.menuItemText}>Table Bookings</Text>
+                <Text style={styles.menuItemText}>{t('tableBookings')}</Text>
                 <Text style={styles.menuItemSub}>View guest table reservations</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
@@ -692,7 +735,7 @@ export default function AccountScreen({ route }) {
                 <MaterialCommunityIcons name="package-variant-closed" size={20} color="#b45309" />
               </View>
               <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={styles.menuItemText}>Inventory & Recipes</Text>
+                <Text style={styles.menuItemText}>{t('inventoryRecipes')}</Text>
                 <Text style={styles.menuItemSub}>View real-time stock levels & recipes</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
@@ -1040,7 +1083,7 @@ export default function AccountScreen({ route }) {
             {loadingAudit ? (
               <ActivityIndicator color={COLORS.primary} size="large" style={{ marginVertical: 24 }} />
             ) : auditLogs.length === 0 ? (
-              <Text style={{ textAlign: 'center', color: '#94a3b8', marginVertical: 24 }}>No audit logs found</Text>
+              <Text style={{ textAlign: 'center', color: '#94a3b8', marginVertical: 24 }}>{t('activityHere')}</Text>
             ) : (
               <ScrollView style={{ maxHeight: 360 }} showsVerticalScrollIndicator={false}>
                 {auditLogs.map((log, idx) => (
@@ -1078,7 +1121,7 @@ export default function AccountScreen({ route }) {
             ) : bookings.length === 0 ? (
               <View style={{ alignItems: 'center', paddingVertical: 24 }}>
                 <Ionicons name="calendar-outline" size={36} color="#cbd5e1" style={{ marginBottom: 8 }} />
-                <Text style={{ color: '#94a3b8', fontSize: 13 }}>No active reservations today</Text>
+                <Text style={{ color: '#94a3b8', fontSize: 13 }}>{t('allClearToday')}</Text>
               </View>
             ) : (
               <ScrollView style={{ maxHeight: 360 }} showsVerticalScrollIndicator={false}>
@@ -1169,7 +1212,7 @@ export default function AccountScreen({ route }) {
                 <Ionicons name="close" size={20} color="#64748b" />
               </TouchableOpacity>
             </View>
-            <Text style={styles.modalSub}>Control what customers see on live order tracking</Text>
+            <Text style={styles.modalSub}>Shown on live order tracking</Text>
 
             {loadingRewardConfig ? (
               <ActivityIndicator color={COLORS.primary} size="large" style={{ marginVertical: 28 }} />
@@ -1207,13 +1250,13 @@ export default function AccountScreen({ route }) {
 
                 {rewardMode === 'off' && (
                   <Text style={{ fontSize: 12, color: '#64748b', marginBottom: 12 }}>
-                    Both Lucky Spin Wheel and Trap Runner Game are turned OFF on customer QR tracking pages.
+                    Spin Wheel &amp; Game OFF on tracking page.
                   </Text>
                 )}
 
                 {rewardMode === 'spin' && (
                   <Text style={{ fontSize: 12, color: '#64748b', marginBottom: 12 }}>
-                    Customers see the Lucky Spin Wheel. Edit spin slices anytime from Web Dashboard Offers Settings.
+                    Spin Wheel active. Edit slices in Web Offers Settings.
                   </Text>
                 )}
 

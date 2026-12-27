@@ -740,7 +740,7 @@ export default function StaffManagementScreen({ route, navigation }) {
       ) : staff.length === 0 ? (
         <View style={styles.centerBox}>
           <MaterialCommunityIcons name="account-group" size={48} color="#94a3b8" />
-          <Text style={styles.emptyTitle}>No Staff Yet</Text>
+          <Text style={styles.emptyTitle}>Add your first staff</Text>
         </View>
       ) : activeTab === 'attendance' ? (
         <FlatList

@@ -390,7 +390,7 @@ export default function WaiterPunchScreen({ route }) {
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Ionicons name="fast-food-outline" size={48} color="#cbd5e1" style={{ marginBottom: 12 }} />
-              <Text style={styles.emptyText}>No menu items found</Text>
+              <Text style={styles.emptyText}>Nothing found</Text>
             </View>
           }
         />

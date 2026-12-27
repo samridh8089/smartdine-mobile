@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useUiLanguage } from '../lib/uiCopy';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
   ActivityIndicator, RefreshControl, Platform, Vibration, Alert,
@@ -20,6 +21,7 @@ import { getAssignedTableIdsForWaiter, fetchTableAssignments } from '../lib/tabl
 const PENDING_CALLS_STORAGE_KEY = '@smartdine_waiter_pending_calls';
 
 export default function WaiterCallsScreen({ route }) {
+  const { t } = useUiLanguage();
   const navigation = useNavigation();
   const profile = route?.params?.profile ?? {};
   const [restaurantId, setRestaurantId] = useState(
@@ -492,7 +494,7 @@ export default function WaiterCallsScreen({ route }) {
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Ionicons name="checkmark-circle-outline" size={48} color="#cbd5e1" style={{ marginBottom: 12 }} />
-              <Text style={styles.emptyText}>No customer requests in this view</Text>
+              <Text style={styles.emptyText}>{t('allClear')}</Text>
             </View>
           }
         />

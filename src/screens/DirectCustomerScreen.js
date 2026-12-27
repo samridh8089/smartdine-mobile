@@ -383,7 +383,7 @@ export default function DirectCustomerScreen({ route }) {
             />
 
             {filteredCustomers.length === 0 ? (
-              <Text style={styles.emptyText}>No customers yet.</Text>
+              <Text style={styles.emptyText}>Customers appear here</Text>
             ) : (
               filteredCustomers.slice(0, 40).map((cust) => {
                 const msg = `Hi ${cust.name}, order direct from ${restaurantName} (${

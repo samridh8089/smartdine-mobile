@@ -1546,9 +1546,9 @@ export default function MenuMobileScreen({ route, navigation }) {
           ListEmptyComponent={
             <View style={styles.emptyState}>
               <MaterialCommunityIcons name="silverware-fork-knife" size={48} color="#cbd5e1" />
-              <Text style={styles.emptyTitle}>No menu items found</Text>
+              <Text style={styles.emptyTitle}>{searchQuery ? 'Nothing found' : 'Add your first dish'}</Text>
               <Text style={styles.emptySub}>
-                {searchQuery ? 'Try adjusting your search criteria.' : 'Tap "Add Dish" or "Smart Menu AI" to add items.'}
+                {searchQuery ? 'Try another keyword' : 'Tap "Add Dish" or "Smart Menu AI"'}
               </Text>
             </View>
           }
@@ -2215,10 +2215,6 @@ export default function MenuMobileScreen({ route, navigation }) {
 
             {aiStep === 'scan' ? (
               <ScrollView style={{ paddingVertical: 6 }} showsVerticalScrollIndicator={false}>
-                <Text style={{ fontSize: 13, color: '#64748b', marginBottom: 14 }}>
-                  Choose how you want to digitize your restaurant menu:
-                </Text>
-
                 {/* 3 Main Action Cards (Exact same as Web) */}
                 <View style={{ gap: 10 }}>
                   {/* Card 1: Capture Menu (Mobile Camera) */}
@@ -2236,7 +2232,7 @@ export default function MenuMobileScreen({ route, navigation }) {
                         <Text style={{ fontSize: 11, fontWeight: '700', color: '#059669' }}>Camera</Text>
                       </View>
                       <Text style={styles.aiWebCardDesc}>
-                        Photograph physical menu, printed card, or board directly.
+                        Snap menu photo or board
                       </Text>
                     </View>
                   </TouchableOpacity>
@@ -2256,7 +2252,7 @@ export default function MenuMobileScreen({ route, navigation }) {
                         <Text style={{ fontSize: 11, fontWeight: '700', color: '#2563eb' }}>Single / Multi</Text>
                       </View>
                       <Text style={styles.aiWebCardDesc}>
-                        Select one or multiple menu page photos from gallery.
+                        Pick menu photos from gallery
                       </Text>
                     </View>
                   </TouchableOpacity>
@@ -2647,7 +2643,7 @@ export default function MenuMobileScreen({ route, navigation }) {
                         <View style={{ paddingVertical: 30, alignItems: 'center' }}>
                           <Ionicons name="chatbubble-ellipses-outline" size={32} color="#cbd5e1" />
                           <Text style={{ fontSize: 13, fontWeight: '700', color: '#64748b', marginTop: 8 }}>
-                            No dish reviews found
+                            Reviews appear here
                           </Text>
                         </View>
                       );

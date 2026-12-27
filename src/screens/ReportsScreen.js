@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useUiLanguage } from '../lib/uiCopy';
 import {
   View, Text, StyleSheet, ScrollView, RefreshControl,
   ActivityIndicator, TouchableOpacity, TextInput, Modal, Linking, Alert,
@@ -15,6 +16,7 @@ import { getAuthoritativeOrderTotal, parseCustomerDetailsFromOrder } from '../li
 import { GlidingTabPill } from '../components/SpringMotion';
 
 export default function ReportsScreen({ route }) {
+  const { t } = useUiLanguage();
   const profile = route?.params?.profile ?? {};
   const restaurantId = profile?.restaurant_id;
   const initialSectionParam = route?.params?.initialSection === 'customers' ? 'customers' : 'all';
@@ -694,7 +696,7 @@ export default function ReportsScreen({ route }) {
               <Text style={styles.sectionTitle}>Order-wise Borzo Settlement</Text>
               {(borzoLedger.rows || []).length === 0 ? (
                 <View style={styles.emptyCard}>
-                  <Text style={styles.emptyText}>No Borzo dispatches found in this date range.</Text>
+                  <Text style={styles.emptyText}>{t('dispatchesHere')}</Text>
                 </View>
               ) : (
                 borzoLedger.rows.map((row) => (
@@ -775,7 +777,7 @@ export default function ReportsScreen({ route }) {
                 <View style={[styles.card, { alignItems: 'center', paddingVertical: 28 }]}>
                   <Ionicons name="star-outline" size={32} color="#cbd5e1" style={{ marginBottom: 8 }} />
                   <Text style={{ fontSize: 13, fontWeight: '700', color: '#475569' }}>
-                    No dish ratings submitted yet
+                    {t('guestRatingsHere')}
                   </Text>
                 </View>
               ) : (
@@ -847,11 +849,8 @@ export default function ReportsScreen({ route }) {
                   <Ionicons name="people-outline" size={32} color="#cbd5e1" style={{ marginBottom: 8 }} />
                   <Text style={{ fontSize: 13, fontWeight: '700', color: '#475569' }}>
                     {(metrics.customerContacts || []).length === 0
-                      ? 'No customer contacts recorded for this period'
-                      : 'No customers match your search'}
-                  </Text>
-                  <Text style={{ fontSize: 11, color: '#94a3b8', marginTop: 4, textAlign: 'center' }}>
-                    Guest numbers saved from Dine-In, Takeaway, Delivery or Reservations appear here.
+                      ? t('customerNumbersHere')
+                      : t('nothingFound')}
                   </Text>
                 </View>
               ) : (
@@ -1175,7 +1174,7 @@ export default function ReportsScreen({ route }) {
               </TouchableOpacity>
             </View>
             <Text style={{ fontSize: 12, color: '#475569', marginBottom: 12 }}>
-              Choose period to generate and share 4 GST/IT-ready CSV registers + SHA-256 checksum manifest:
+              Select period for GST/IT CSV pack:
             </Text>
             <TouchableOpacity
               style={[styles.modalSubmitBtn, { marginTop: 0, backgroundColor: '#059669' }]}

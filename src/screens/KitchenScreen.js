@@ -1,5 +1,6 @@
 import { getFormattedOrderId, MOBILE_STATUS_RANK, shouldSkipDirectStatusFallback } from '../lib/orderUtils';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useUiLanguage } from '../lib/uiCopy';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
   ActivityIndicator, RefreshControl, Platform,
@@ -32,6 +33,7 @@ const CANCEL_REASONS = [
 const PENDING_QUEUE_STORAGE_KEY = '@smartdine_kitchen_pending_actions';
 
 export default function KitchenScreen({ route }) {
+  const { t } = useUiLanguage();
   const navigation = useNavigation();
   const profile = route?.params?.profile ?? {};
   const [restaurantId, setRestaurantId] = useState(
@@ -960,9 +962,8 @@ export default function KitchenScreen({ route }) {
             <View style={styles.emptyContainer}>
               <MaterialCommunityIcons name="chef-hat" size={54} color="#cbd5e1" style={{ marginBottom: 12 }} />
               <Text style={styles.emptyTitle}>
-                {activeTab === 'new' ? 'No New Orders' : activeTab === 'preparing' ? 'No Orders Preparing' : 'No Ready Orders'}
+                {activeTab === 'new' ? t('allCaughtUp') : activeTab === 'preparing' ? t('kitchenClear') : t('allPickedUp')}
               </Text>
-              <Text style={styles.emptySubtitle}>Orders will appear here automatically in real-time</Text>
             </View>
           }
         />

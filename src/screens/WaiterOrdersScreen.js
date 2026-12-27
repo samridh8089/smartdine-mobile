@@ -1,5 +1,6 @@
 import { getFormattedOrderId, mergeOptimisticOrders, shouldSkipDirectStatusFallback } from '../lib/orderUtils';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useUiLanguage } from '../lib/uiCopy';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
   ActivityIndicator, RefreshControl, Platform, Alert, Vibration, ScrollView,
@@ -22,6 +23,7 @@ import { getAssignedTableIdsForWaiter, fetchTableAssignments, fetchLiveTableStat
 const PENDING_ORDERS_STORAGE_KEY = '@smartdine_waiter_pending_orders';
 
 export default function WaiterOrdersScreen({ route }) {
+  const { t } = useUiLanguage();
   const navigation = useNavigation();
   const profile = route?.params?.profile ?? {};
   const [restaurantId, setRestaurantId] = useState(
@@ -469,7 +471,7 @@ export default function WaiterOrdersScreen({ route }) {
         {assignedTablesWithStatus.length === 0 ? (
           <View style={styles.unrestrictedBar}>
             <Ionicons name="restaurant-outline" size={14} color="#047857" style={{ marginRight: 6 }} />
-            <Text style={styles.unrestrictedText}>No table constraints (Serving all tables)</Text>
+            <Text style={styles.unrestrictedText}>{t('servingAllTables')}</Text>
           </View>
         ) : (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tablesScroll}>
@@ -492,7 +494,7 @@ export default function WaiterOrdersScreen({ route }) {
 
                   <View style={styles.tableCardDetails}>
                     <Text style={styles.tableDetailText}>
-                      {tbl.active_order_count > 0 ? `${tbl.active_order_count} active orders` : 'No active orders'}
+                      {tbl.active_order_count > 0 ? `${tbl.active_order_count} active orders` : t('tableClear')}
                     </Text>
                     {tbl.payment_pending && (
                       <Text style={{ fontSize: 11, fontWeight: '700', color: '#b45309' }}>Pay Pending</Text>
@@ -551,7 +553,7 @@ export default function WaiterOrdersScreen({ route }) {
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <MaterialIcons name="delivery-dining" size={48} color="#cbd5e1" style={{ marginBottom: 12 }} />
-              <Text style={styles.emptyText}>No delivery orders in this view</Text>
+              <Text style={styles.emptyText}>{t('allClear')}</Text>
             </View>
           }
         />

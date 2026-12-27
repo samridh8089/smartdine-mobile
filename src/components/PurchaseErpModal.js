@@ -338,7 +338,6 @@ export default function PurchaseErpModal({
           <View style={styles.header}>
             <View>
               <Text style={styles.title}>Purchase ERP, Vendors &amp; Expiry</Text>
-              <Text style={styles.sub}>WhatsApp/PDF POs, Partial GRNs &amp; Perishable Batches</Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
               <Ionicons name="close" size={20} color="#475569" />
@@ -671,7 +670,7 @@ export default function PurchaseErpModal({
             ) : (
               <View style={{ gap: 10, paddingBottom: 24 }}>
                 {batches.length === 0 ? (
-                  <Text style={styles.sub}>No perishable batches with expiry dates tracked yet.</Text>
+                  <Text style={styles.sub}>Add expiry dates on GRN or bill scan</Text>
                 ) : (
                   batches.map((b) => (
                     <View key={b.id} style={styles.itemCard}>

@@ -683,10 +683,7 @@ export default function RecipeBulkPurchaseModal({
                   </View>
                 ) : pendingLists.length === 0 ? (
                   <View style={styles.emptyBox}>
-                    <Text style={styles.emptyTitle}>No Pending Bazaar Lists</Text>
-                    <Text style={styles.emptySub}>
-                      Tap "+ Create Bazaar List" to generate a list for 50 or 100 portions first, then tally it here when goods arrive.
-                    </Text>
+                    <Text style={styles.emptyTitle}>All Bazaar Lists clear</Text>
                   </View>
                 ) : (
                   pendingLists.map(list => {
@@ -826,8 +823,7 @@ export default function RecipeBulkPurchaseModal({
               <ScrollView style={styles.bodyScroll} showsVerticalScrollIndicator={false}>
                 {filteredRecipes.length === 0 ? (
                   <View style={styles.emptyBox}>
-                    <Text style={styles.emptyTitle}>No configured recipes found</Text>
-                    <Text style={styles.emptySub}>Create recipes with ingredients first.</Text>
+                    <Text style={styles.emptyTitle}>Create recipes first</Text>
                   </View>
                 ) : (
                   filteredRecipes.map(recipe => {

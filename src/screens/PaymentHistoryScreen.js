@@ -132,7 +132,7 @@ export default function PaymentHistoryScreen({ route, navigation }) {
       ) : payments.length === 0 ? (
         <View style={styles.centerBox}>
           <MaterialCommunityIcons name="receipt" size={48} color="#94a3b8" />
-          <Text style={styles.emptyTitle}>No Payments Yet</Text>
+          <Text style={styles.emptyTitle}>Payments appear here</Text>
         </View>
       ) : (
         <FlatList

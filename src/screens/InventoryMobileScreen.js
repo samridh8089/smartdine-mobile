@@ -1909,7 +1909,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
         transactions.length === 0 ? (
           <View style={styles.centerBox}>
             <MaterialCommunityIcons name="history" size={48} color="#94a3b8" />
-            <Text style={styles.emptyTitle}>No History</Text>
+            <Text style={styles.emptyTitle}>History appears here</Text>
           </View>
         ) : (
           <FlatList
@@ -1952,7 +1952,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
           ListEmptyComponent={
             <View style={styles.centerBox}>
               <MaterialCommunityIcons name="chef-hat" size={48} color="#94a3b8" />
-              <Text style={styles.emptyTitle}>No Dishes Found</Text>
+              <Text style={styles.emptyTitle}>Add dishes in Menu</Text>
             </View>
           }
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadInventoryData(); }} />}
@@ -2723,7 +2723,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
 
             <ScrollView style={{ maxHeight: 520 }} showsVerticalScrollIndicator={false}>
               <Text style={styles.aiSubtitle}>
-                Generate commercial culinary recipes with exact ingredient quantities and live inventory matching using Gemini AI.
+                AI recipes with live inventory matching
               </Text>
 
               {/* Dish Name Input */}
