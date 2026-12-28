@@ -2624,11 +2624,8 @@ export default function OrdersScreen({ route }) {
                         ))}
                         {hasRapidoBackup && (
                           <View style={{ padding: 10, borderTopWidth: 1, borderTopColor: '#e2e8f0', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <View style={{ flex: 1, paddingRight: 8 }}>
-                              <Text style={{ fontSize: 12, fontWeight: '700', color: '#0f172a' }}>Rapido Parcel (Self-Book)</Text>
-                              <Text style={{ fontSize: 11, color: '#64748b' }}>Copy address, book Rapido &amp; log fare</Text>
-                            </View>
-                            <Text style={{ fontSize: 12, fontWeight: '700', color: '#059669' }}>ON</Text>
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: '#0f172a', flex: 1, paddingRight: 8 }}>Rapido Parcel</Text>
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: '#059669' }}>Available</Text>
                           </View>
                         )}
                       </View>

@@ -1190,14 +1190,9 @@ export default function AccountScreen({ route }) {
             />
 
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, padding: 12, borderRadius: 10, borderWidth: 1, borderColor: '#e2e8f0', backgroundColor: '#f8fafc' }}>
-              <View style={{ flex: 1, paddingRight: 10 }}>
-                <Text style={{ fontSize: 12, fontWeight: '800', color: '#0f172a' }}>
-                  Rapido Parcel (Self-Book Power)
-                </Text>
-                <Text style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
-                  Keep delivery open even with 0 Own Riders / Borzo. Book Rapido yourself &amp; log fare.
-                </Text>
-              </View>
+              <Text style={{ fontSize: 12, fontWeight: '800', color: '#0f172a', flex: 1, paddingRight: 10 }}>
+                Rapido Parcel
+              </Text>
               <Switch
                 value={editRapidoParcelEnabled}
                 onValueChange={setEditRapidoParcelEnabled}
