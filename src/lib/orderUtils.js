@@ -370,6 +370,12 @@ export function hasConfiguredMobilePickupCoordinates(restaurant) {
   );
 }
 
+export function shouldShowMobileOwnerLocationGate(restaurant, dismissedLocally = false) {
+  if (!restaurant || dismissedLocally) return false;
+  if (restaurant?.settings?.delivery_location_gate_dismissed === true) return false;
+  return !hasConfiguredMobilePickupCoordinates(restaurant);
+}
+
 export function doesOrderBelongToRider({ order, profile = null, restaurantSettings = null }) {
   if (!order) return false;
   const status = String(order.orderStatus ?? order.status ?? '').toLowerCase();

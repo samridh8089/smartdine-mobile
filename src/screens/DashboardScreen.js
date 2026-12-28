@@ -19,7 +19,11 @@ import { stopAllAlarms, setAlarmMuted, isAlarmMuted } from '../lib/alarmManager'
 import { unregisterPushToken } from '../lib/notifications';
 import { fetchLiveTableStatus } from '../lib/tableAssignments';
 import { mobileCache } from '../lib/mobileCache';
-import { getAuthoritativeOrderTotal, hasConfiguredMobilePickupCoordinates } from '../lib/orderUtils';
+import {
+  getAuthoritativeOrderTotal,
+  hasConfiguredMobilePickupCoordinates,
+  shouldShowMobileOwnerLocationGate,
+} from '../lib/orderUtils';
 import { fetchWithAuth } from '../lib/apiClient';
 
 const INVENTORY_UNITS = [
@@ -37,6 +41,8 @@ const INVENTORY_UNITS = [
   'tbsp',
   'tsp',
 ];
+
+const dismissedMobileLocationGateIds = new Set();
 
 export default function DashboardScreen({ route }) {
   const { t } = useUiLanguage();
@@ -323,16 +329,25 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
       } else if (restData) {
         setIsOffline(false);
         setRestaurantName(restData.name);
-        if ((profile?.role || 'owner') === 'owner' && !hasConfiguredMobilePickupCoordinates(restData)) {
-          const s = restData.settings || {};
-          const existingLat = s?.geofence?.latitude ?? s?.attendo?.latitude;
-          const existingLng = s?.geofence?.longitude ?? s?.attendo?.longitude;
-          setGateCity((prev) => prev || String(s?.city || '').trim());
-          setGatePincode((prev) => prev || String(s?.pincode || '').replace(/\D/g, '').slice(0, 6));
-          setGateAddress((prev) => prev || String(restData.address || s?.address || '').trim());
-          if (existingLat && Number(existingLat) !== 0) setGateLat((prev) => prev || String(existingLat));
-          if (existingLng && Number(existingLng) !== 0) setGateLng((prev) => prev || String(existingLng));
-          setShowLocationGateModal(true);
+        if ((profile?.role || 'owner') === 'owner') {
+          let seenLocally = dismissedMobileLocationGateIds.has(restaurantId);
+          if (!seenLocally) {
+            try {
+              seenLocally = (await AsyncStorage.getItem(`cleverops_location_gate_seen_${restaurantId}`)) === '1';
+              if (seenLocally) dismissedMobileLocationGateIds.add(restaurantId);
+            } catch {}
+          }
+          if (shouldShowMobileOwnerLocationGate(restData, seenLocally)) {
+            const s = restData.settings || {};
+            const existingLat = s?.geofence?.latitude ?? s?.attendo?.latitude;
+            const existingLng = s?.geofence?.longitude ?? s?.attendo?.longitude;
+            setGateCity((prev) => prev || String(s?.city || '').trim());
+            setGatePincode((prev) => prev || String(s?.pincode || '').replace(/\D/g, '').slice(0, 6));
+            setGateAddress((prev) => prev || String(restData.address || s?.address || '').trim());
+            if (existingLat && Number(existingLat) !== 0) setGateLat((prev) => prev || String(existingLat));
+            if (existingLng && Number(existingLng) !== 0) setGateLng((prev) => prev || String(existingLng));
+            setShowLocationGateModal(true);
+          }
         }
         if (restData.settings?.owner_bell_enabled !== undefined) {
           setBellOn(restData.settings.owner_bell_enabled !== false);
@@ -553,6 +568,40 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
         console.log('Error updating bell state:', e);
       }
     }
+  };
+
+  const markMobileGateSeenLocally = (targetRestId) => {
+    if (!targetRestId) return;
+    dismissedMobileLocationGateIds.add(targetRestId);
+    AsyncStorage.setItem(`cleverops_location_gate_seen_${targetRestId}`, '1').catch(() => {});
+  };
+
+  const handleDismissLocationGate = () => {
+    const wasVerified = Boolean(gateResult);
+    setShowLocationGateModal(false);
+    setGateResult(null);
+    setGateError('');
+    if (!restaurantId) return;
+    markMobileGateSeenLocally(restaurantId);
+    if (wasVerified) return;
+
+    void (async () => {
+      try {
+        const { data: rData } = await supabase
+          .from('restaurants')
+          .select('settings')
+          .eq('id', restaurantId)
+          .maybeSingle();
+        const nextSettings = {
+          ...(rData?.settings || {}),
+          delivery_location_gate_dismissed: true,
+          delivery_location_gate_dismissed_at: new Date().toISOString(),
+        };
+        await supabase.from('restaurants').update({ settings: nextSettings }).eq('id', restaurantId);
+      } catch (e) {
+        console.log('Error dismissing location gate:', e?.message);
+      }
+    })();
   };
 
   return (
@@ -1347,20 +1396,29 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
         </View>
       </Modal>
 
-      {/* Mandatory Kitchen Location & Serviceability Gate Modal (Owners Only) */}
+      {/* One-Time Kitchen Location & Serviceability Gate Modal (Owners Only) */}
       <Modal
         visible={showLocationGateModal}
         transparent
         animationType="slide"
-        onRequestClose={() => {}}
+        onRequestClose={handleDismissLocationGate}
       >
         <View style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.72)', justifyContent: 'center', padding: 18 }}>
           <View style={{ backgroundColor: '#ffffff', borderRadius: 20, padding: 18, maxHeight: '88%' }}>
-            <Text style={{ fontSize: 16, fontWeight: '900', color: '#0f172a' }}>
-              Restaurant Location
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <Text style={{ fontSize: 16, fontWeight: '900', color: '#0f172a', flex: 1 }}>
+                Restaurant Location
+              </Text>
+              <TouchableOpacity
+                onPress={handleDismissLocationGate}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                style={{ padding: 4, borderRadius: 999, backgroundColor: '#f1f5f9' }}
+              >
+                <Ionicons name="close" size={18} color="#475569" />
+              </TouchableOpacity>
+            </View>
             <Text style={{ fontSize: 12, color: '#64748b', marginTop: 4, marginBottom: 12 }}>
-              Set your shop city, pincode and coordinates.
+              One-time setup. Skip to update anytime in Settings.
             </Text>
 
             {gateResult ? (
@@ -1386,6 +1444,7 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
                 <TouchableOpacity
                   style={{ backgroundColor: COLORS.primary, borderRadius: 12, paddingVertical: 13, alignItems: 'center' }}
                   onPress={() => {
+                    markMobileGateSeenLocally(restaurantId);
                     setShowLocationGateModal(false);
                     setGateResult(null);
                   }}
@@ -1511,6 +1570,7 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
                       if (!res.ok || !json?.success) {
                         throw new Error(json?.message || 'Serviceability verification failed');
                       }
+                      markMobileGateSeenLocally(restaurantId);
                       setGateResult({ thirdPartyAvailable: Boolean(json.thirdPartyAvailable) });
                     } catch (err) {
                       setGateError(err?.message || 'Unable to verify location.');
@@ -1522,6 +1582,15 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
                 >
                   <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 13 }}>
                     {gateSubmitting ? 'Checking Couriers...' : 'Save Location & Check Couriers'}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={handleDismissLocationGate}
+                  disabled={gateSubmitting}
+                  style={{ borderRadius: 12, paddingVertical: 11, alignItems: 'center', borderWidth: 1, borderColor: '#cbd5e1', backgroundColor: '#f8fafc' }}
+                >
+                  <Text style={{ color: '#334155', fontWeight: '700', fontSize: 13 }}>
+                    Set Later
                   </Text>
                 </TouchableOpacity>
               </ScrollView>
