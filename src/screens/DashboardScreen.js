@@ -616,7 +616,7 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
         {isOffline && (
           <View style={styles.offlineBanner}>
             <Ionicons name="cloud-offline-outline" size={16} color="#ffffff" style={{ marginRight: 8 }} />
-            <Text style={styles.offlineBannerText}>Offline Mode • Displaying cached dashboard data</Text>
+            <Text style={styles.offlineBannerText}>Offline — showing last saved data</Text>
           </View>
         )}
 
@@ -830,7 +830,7 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
             {outOfStockMenuItems.length > 0 && (
               <View style={styles.alertSectionBlock}>
                 <View style={styles.alertHeaderRow}>
-                  <Text style={styles.alertSectionHeading}>86 OUT OF STOCK ({outOfStockMenuItems.length})</Text>
+                  <Text style={styles.alertSectionHeading}>OUT OF STOCK ({outOfStockMenuItems.length})</Text>
                   <TouchableOpacity onPress={() => setShowAlertsModal(true)}>
                     <Text style={styles.viewAllMiniText}>View All</Text>
                   </TouchableOpacity>
@@ -1047,7 +1047,7 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
               {outOfStockMenuItems.length > 0 && (
                 <View style={{ marginBottom: 16 }}>
                   <Text style={styles.modalSectionHeading}>
-                    86 OUT OF STOCK DISHES ({outOfStockMenuItems.length})
+                    OUT OF STOCK DISHES ({outOfStockMenuItems.length})
                   </Text>
                   {outOfStockMenuItems.map(dish => (
                     <TouchableOpacity

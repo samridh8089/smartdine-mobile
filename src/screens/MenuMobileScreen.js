@@ -1616,7 +1616,7 @@ export default function MenuMobileScreen({ route, navigation }) {
                         fontWeight: '700',
                         color: selectedItem.is_available !== false ? '#059669' : '#dc2626'
                       }}>
-                        {selectedItem.is_available !== false ? 'In Stock' : 'Out of Stock (86)'}
+                        {selectedItem.is_available !== false ? 'In Stock' : 'Out of Stock'}
                       </Text>
                     </View>
                   </View>
@@ -1793,7 +1793,7 @@ export default function MenuMobileScreen({ route, navigation }) {
                       style={{ marginRight: 6 }}
                     />
                     <Text style={styles.toggleStockBtnText}>
-                      {selectedItem.is_available !== false ? 'Mark as Out of Stock (86)' : 'Restore to In Stock'}
+                      {selectedItem.is_available !== false ? 'Mark as Out of Stock' : 'Restore to In Stock'}
                     </Text>
                   </TouchableOpacity>
 
@@ -2439,7 +2439,7 @@ export default function MenuMobileScreen({ route, navigation }) {
           <View style={{ backgroundColor: '#ffffff', borderRadius: 20, padding: 28, width: '100%', maxWidth: 360, alignItems: 'center' }}>
             <ActivityIndicator size="large" color="#059669" style={{ marginBottom: 16 }} />
             <Text style={{ fontSize: 18, fontWeight: '700', color: '#0f172a', marginBottom: 6, textAlign: 'center' }}>Setting Up Your Account...</Text>
-            <Text style={{ fontSize: 13, color: '#64748b', textAlign: 'center', marginBottom: 20 }}>Provisioning your restaurant workspace & digital menu.</Text>
+            <Text style={{ fontSize: 13, color: '#64748b', textAlign: 'center', marginBottom: 20 }}>Setting up your restaurant & digital menu.</Text>
             
             <View style={{ width: '100%', gap: 10 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>

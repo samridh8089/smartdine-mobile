@@ -797,7 +797,7 @@ export default function AccountScreen({ route }) {
               </View>
               <View style={{ flex: 1, marginLeft: 12 }}>
                 <Text style={styles.menuItemText}>Thermal Printers</Text>
-                <Text style={styles.menuItemSub}>RawBT Bluetooth/USB & 58mm/80mm KOT</Text>
+                <Text style={styles.menuItemSub}>Bluetooth / USB Printer (RawBT) · 58/80mm</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
             </TouchableOpacity>
@@ -815,8 +815,8 @@ export default function AccountScreen({ route }) {
                 <Ionicons name="newspaper-outline" size={20} color="#475569" />
               </View>
               <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={styles.menuItemText}>Audit Logs</Text>
-                <Text style={styles.menuItemSub}>System operations & telemetry trail</Text>
+                <Text style={styles.menuItemText}>Activity History</Text>
+                <Text style={styles.menuItemSub}>Recent changes & staff actions</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
             </TouchableOpacity>
@@ -962,7 +962,7 @@ export default function AccountScreen({ route }) {
         <View style={styles.modalOverlay}>
           <View style={[styles.modalCard, { backgroundColor: '#0f172a' }]}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <Text style={{ color: '#38bdf8', fontSize: 18, fontWeight: '700' }}>Debug Diagnostic Panel</Text>
+              <Text style={{ color: '#38bdf8', fontSize: 18, fontWeight: '700' }}>App Info</Text>
               <TouchableOpacity onPress={() => setDebugVisible(false)}>
                 <Ionicons name="close" size={24} color="#94a3b8" />
               </TouchableOpacity>
@@ -971,7 +971,7 @@ export default function AccountScreen({ route }) {
             <View style={{ gap: 8, marginBottom: 20 }}>
               <Text style={{ color: '#e2e8f0', fontSize: 13 }}>Device: Android (SDK {String(Platform.Version || '33+')})</Text>
               <Text style={{ color: '#e2e8f0', fontSize: 13 }}>
-                FCM Token: {
+                Notification ID: {
                   (() => {
                     const raw = profile?.push_token || getNotificationDiagnostics()?.token;
                     if (!raw) return 'Pending Registration';
@@ -980,7 +980,7 @@ export default function AccountScreen({ route }) {
                 }
               </Text>
               <Text style={{ color: '#e2e8f0', fontSize: 13 }}>
-                Push Status: {profile?.push_token ? 'REGISTERED (Active)' : 'WAITING FOR TOKEN'}
+                Push Status: {profile?.push_token ? 'REGISTERED (Active)' : 'WAITING'}
               </Text>
               <Text style={{ color: '#e2e8f0', fontSize: 13 }}>
                 Permission: {(getNotificationDiagnostics()?.permissionStatus || 'granted').toUpperCase()} (POST_NOTIFICATIONS)
@@ -1675,7 +1675,7 @@ export default function AccountScreen({ route }) {
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Thermal Printer Setup</Text>
-            <Text style={styles.modalSub}>Configure 1-tap RawBT ESC/POS or Share printing.</Text>
+            <Text style={styles.modalSub}>Set up Bluetooth / USB (RawBT) or Share printing.</Text>
 
             <Text style={styles.fieldLabel}>PRINT DRIVER MODE</Text>
             <View style={{ flexDirection: 'row', gap: 8 }}>

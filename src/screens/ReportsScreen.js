@@ -815,7 +815,7 @@ export default function ReportsScreen({ route }) {
             </View>
           ) : reportTab === 'customers' ? (
             <View>
-              <Text style={styles.sectionTitle}>Customer Analytics &amp; Retention ({getRangeLabel()})</Text>
+              <Text style={styles.sectionTitle}>Repeat Customers ({getRangeLabel()})</Text>
               <View style={styles.grid}>
                 <View style={styles.metricTile}>
                   <Text style={styles.metricTileValue}>{metrics.customerSummary?.totalCustomers || 0}</Text>
@@ -946,7 +946,7 @@ export default function ReportsScreen({ route }) {
               </View>
 
               <View style={styles.paymentMethodPill}>
-                <Text style={styles.paymentMethodLabel}>Online (RZP)</Text>
+                <Text style={styles.paymentMethodLabel}>Online (Razorpay)</Text>
                 <Text style={[styles.paymentMethodValue, { color: '#059669' }]}>{formatCurrency(metrics.onlineRevenue || 0)}</Text>
               </View>
             </View>

@@ -47,7 +47,7 @@ export default function StockTakeLeakageView({ restaurantId, onCommitted }) {
       );
       const json = await res.json();
       if (!res.ok) {
-        setErrorMsg(json?.error || 'Could not load stock-take');
+        setErrorMsg(json?.error || 'Could not load stock count');
         return;
       }
       setPeriodStart(json.periodStart || '');
@@ -62,7 +62,7 @@ export default function StockTakeLeakageView({ restaurantId, onCommitted }) {
       }
       setCountedMap(init);
     } catch (err) {
-      setErrorMsg(err?.message || 'Failed to load worksheet');
+      setErrorMsg(err?.message || 'Failed to load stock count');
     } finally {
       setLoading(false);
     }
@@ -124,17 +124,17 @@ export default function StockTakeLeakageView({ restaurantId, onCommitted }) {
       });
       const json = await res.json();
       if (!res.ok || !json?.success) {
-        setErrorMsg(json?.error || 'Could not commit physical stock count.');
+        setErrorMsg(json?.error || 'Could not save stock count.');
         return;
       }
       Alert.alert(
-        'Stock-Take Committed',
-        `Audited ${json.itemsAudited} items · Shortage: ₹${Number(json.summary?.totalLeakageCost || 0).toFixed(0)}`
+        'Stock Count Saved',
+        `Counted ${json.itemsAudited} items · Short: ₹${Number(json.summary?.totalLeakageCost || 0).toFixed(0)}`
       );
       await loadWorksheet();
       onCommitted?.();
     } catch (err) {
-      setErrorMsg(err?.message || 'Commit error');
+      setErrorMsg(err?.message || 'Could not save count');
     } finally {
       setCommitting(false);
     }
@@ -144,7 +144,7 @@ export default function StockTakeLeakageView({ restaurantId, onCommitted }) {
     return (
       <View style={styles.center}>
         <ActivityIndicator color="#059669" />
-        <Text style={styles.sub}>Calculating opening, KOT consumption &amp; expected stock...</Text>
+        <Text style={styles.sub}>Calculating expected stock...</Text>
       </View>
     );
   }
@@ -153,7 +153,7 @@ export default function StockTakeLeakageView({ restaurantId, onCommitted }) {
     <View style={{ flex: 1 }}>
       <View style={styles.kpiCard}>
         <View>
-          <Text style={styles.kpiLbl}>AUDITED LEAKAGE</Text>
+          <Text style={styles.kpiLbl}>STOCK SHORTAGE</Text>
           <Text style={styles.kpiVal}>₹{totalLeakage.toFixed(0)}</Text>
         </View>
         <TouchableOpacity
@@ -161,7 +161,7 @@ export default function StockTakeLeakageView({ restaurantId, onCommitted }) {
           onPress={handleCommit}
           disabled={committing || liveRows.length === 0}
         >
-          <Text style={styles.commitTxt}>{committing ? 'Saving...' : 'Commit Audit'}</Text>
+          <Text style={styles.commitTxt}>{committing ? 'Saving...' : 'Save Count'}</Text>
         </TouchableOpacity>
       </View>
 
@@ -173,7 +173,7 @@ export default function StockTakeLeakageView({ restaurantId, onCommitted }) {
 
       <TextInput
         style={styles.search}
-        placeholder="Filter raw ingredients..."
+        placeholder="Search ingredients..."
         value={searchQuery}
         onChangeText={setSearchQuery}
       />
@@ -204,7 +204,7 @@ export default function StockTakeLeakageView({ restaurantId, onCommitted }) {
                 </Text>
               </View>
               <Text style={styles.sub}>
-                Expected: {item.expectedClosingQty} {item.unit} (Open {item.openingQty} + Purch {item.purchasedQty} - KOT {item.theoreticalConsumedQty})
+                Expected: {item.expectedClosingQty} {item.unit} (Open {item.openingQty} + Bought {item.purchasedQty} - Used {item.theoreticalConsumedQty})
               </Text>
               <View style={styles.inputRow}>
                 <TextInput

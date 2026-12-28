@@ -916,7 +916,7 @@ export default function OwnerSignupScreen({ navigation }) {
               {/* Auto Generated Slug & Live QR Preview */}
               <View style={styles.slugPreviewCard}>
                 <View style={styles.slugRow}>
-                  <Text style={styles.slugLabel}>Auto-Generated Slug:</Text>
+                  <Text style={styles.slugLabel}>Menu Link Name:</Text>
                   <Text style={styles.slugValue}>{slug || 'thefoodyhub'}</Text>
                 </View>
                 <View style={styles.qrRow}>

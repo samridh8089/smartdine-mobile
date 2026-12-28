@@ -71,7 +71,7 @@ export default function PurchaseErpModal({
       if (poRes.ok) setPurchaseOrders(poJson.purchaseOrders || []);
       if (bRes.ok) setBatches(bJson.batches || []);
     } catch (err) {
-      setErrorMsg(err?.message || 'Failed to load ERP data');
+      setErrorMsg(err?.message || 'Failed to load purchases data');
     } finally {
       setLoading(false);
     }
@@ -159,7 +159,7 @@ export default function PurchaseErpModal({
       });
       const json = await res.json();
       if (!res.ok || !json?.success) {
-        setErrorMsg(json?.error || 'Could not create PO');
+        setErrorMsg(json?.error || 'Could not create purchase order');
         return;
       }
       if (sendWa && json.purchaseOrder) {
@@ -175,7 +175,7 @@ export default function PurchaseErpModal({
       setShowNewPo(false);
       await loadAll();
     } catch (err) {
-      setErrorMsg(err?.message || 'PO save error');
+      setErrorMsg(err?.message || 'Could not save purchase order');
     } finally {
       setSavingPo(false);
     }
@@ -236,9 +236,9 @@ export default function PurchaseErpModal({
       setReceivingPo(null);
       await loadAll();
       onStockChanged?.();
-      Alert.alert('GRN Saved', `Stock added for ${receivingPo.po_number}.`);
+      Alert.alert('Stock Received', `Stock added for ${receivingPo.po_number}.`);
     } catch (err) {
-      setErrorMsg(err?.message || 'GRN commit failed');
+      setErrorMsg(err?.message || 'Could not add received stock');
     } finally {
       setSavingGrn(false);
     }
@@ -246,7 +246,7 @@ export default function PurchaseErpModal({
 
   const handleSaveVendor = async () => {
     if (vName.trim().length < 2) {
-      setErrorMsg('Vendor name is required');
+      setErrorMsg('Supplier name is required');
       return;
     }
     setSavingVendor(true);
@@ -264,7 +264,7 @@ export default function PurchaseErpModal({
       });
       const json = await res.json();
       if (!res.ok || !json?.vendor) {
-        setErrorMsg(json?.error || 'Failed to save vendor');
+        setErrorMsg(json?.error || 'Failed to save supplier');
         return;
       }
       setShowNewVendor(false);
@@ -273,7 +273,7 @@ export default function PurchaseErpModal({
       setVGstin('');
       await loadAll();
     } catch (err) {
-      setErrorMsg(err?.message || 'Save vendor failed');
+      setErrorMsg(err?.message || 'Could not save supplier');
     } finally {
       setSavingVendor(false);
     }
@@ -288,7 +288,7 @@ export default function PurchaseErpModal({
       });
       if (!res.ok) {
         const j = await res.json();
-        setErrorMsg(j?.error || 'Could not cancel PO');
+        setErrorMsg(j?.error || 'Could not cancel order');
         return;
       }
       await loadAll();
@@ -321,13 +321,13 @@ export default function PurchaseErpModal({
       });
       const json = await res.json();
       if (!res.ok || !json?.success) {
-        setErrorMsg(json?.error || 'Could not dispose batch');
+        setErrorMsg(json?.error || 'Could not remove expired batch');
         return;
       }
       await loadAll();
       onStockChanged?.();
     } catch (err) {
-      setErrorMsg(err?.message || 'Dispose batch failed');
+      setErrorMsg(err?.message || 'Could not remove expired batch');
     }
   };
 
@@ -337,7 +337,7 @@ export default function PurchaseErpModal({
         <View style={styles.sheet}>
           <View style={styles.header}>
             <View>
-              <Text style={styles.title}>Purchase ERP, Vendors &amp; Expiry</Text>
+              <Text style={styles.title}>Purchases, Suppliers &amp; Expiry</Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
               <Ionicons name="close" size={20} color="#475569" />
@@ -346,8 +346,8 @@ export default function PurchaseErpModal({
 
           <View style={styles.tabsRow}>
             {[
-              { id: 'orders', label: `POs (${purchaseOrders.length})` },
-              { id: 'vendors', label: `Vendors (${vendors.length})` },
+              { id: 'orders', label: `Orders (${purchaseOrders.length})` },
+              { id: 'vendors', label: `Suppliers (${vendors.length})` },
               { id: 'batches', label: `Expiry (${batches.length})` },
             ].map((t) => (
               <TouchableOpacity
@@ -389,14 +389,14 @@ export default function PurchaseErpModal({
                     onPress={() => (showNewPo ? setShowNewPo(false) : openNewPoBuilder())}
                   >
                     <Ionicons name="add" size={16} color="#ffffff" />
-                    <Text style={styles.btnWhiteTxt}>New PO</Text>
+                    <Text style={styles.btnWhiteTxt}>New Order</Text>
                   </TouchableOpacity>
                 </View>
 
                 {showNewPo && (
                   <View style={styles.formCard}>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <Text style={styles.formTitle}>Multi-Item PO</Text>
+                      <Text style={styles.formTitle}>New Purchase Order</Text>
                       <TouchableOpacity onPress={autoFillLowStock}>
                         <Text style={{ fontSize: 11, fontWeight: '800', color: '#d97706' }}>
                           + Auto-Fill Low Stock
@@ -421,7 +421,7 @@ export default function PurchaseErpModal({
                     {!selectedVendorId && (
                       <TextInput
                         style={styles.input}
-                        placeholder="Supplier / Vendor Name *"
+                        placeholder="Supplier Name *"
                         value={vendorNameInput}
                         onChangeText={setVendorNameInput}
                       />
@@ -496,7 +496,7 @@ export default function PurchaseErpModal({
                         ]);
                       }}
                     >
-                      <Text style={{ fontSize: 12, fontWeight: '800', color: '#4f46e5' }}>+ Add Material Row</Text>
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: '#4f46e5' }}>+ Add Item</Text>
                     </TouchableOpacity>
                     <View style={{ flexDirection: 'row', gap: 8 }}>
                       <TouchableOpacity
@@ -520,7 +520,7 @@ export default function PurchaseErpModal({
                 {receivingPo && (
                   <View style={styles.grnCard}>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                      <Text style={styles.formTitle}>Receive GRN · {receivingPo.po_number}</Text>
+                      <Text style={styles.formTitle}>Receive Stock · {receivingPo.po_number}</Text>
                       <TouchableOpacity onPress={() => setReceivingPo(null)}>
                         <Ionicons name="close" size={18} color="#475569" />
                       </TouchableOpacity>
@@ -583,7 +583,7 @@ export default function PurchaseErpModal({
                       </View>
                     ))}
                     <TouchableOpacity style={styles.saveBtn} onPress={commitGrn} disabled={savingGrn}>
-                      <Text style={styles.btnWhiteTxt}>{savingGrn ? 'Receiving...' : 'Confirm GRN & Stock In'}</Text>
+                      <Text style={styles.btnWhiteTxt}>{savingGrn ? 'Adding Stock...' : 'Confirm & Add to Stock'}</Text>
                     </TouchableOpacity>
                   </View>
                 )}
@@ -626,7 +626,7 @@ export default function PurchaseErpModal({
                         )}
                         {canReceive && (
                           <TouchableOpacity style={styles.rcvBtn} onPress={() => openGrn(po)}>
-                            <Text style={styles.btnWhiteTxt}>Receive GRN</Text>
+                            <Text style={styles.btnWhiteTxt}>Receive Stock</Text>
                           </TouchableOpacity>
                         )}
                       </View>
@@ -638,15 +638,15 @@ export default function PurchaseErpModal({
               <View style={{ gap: 10, paddingBottom: 24 }}>
                 <TouchableOpacity style={styles.newBtn} onPress={() => setShowNewVendor(!showNewVendor)}>
                   <Ionicons name="add" size={16} color="#ffffff" />
-                  <Text style={styles.btnWhiteTxt}>Add New Vendor</Text>
+                  <Text style={styles.btnWhiteTxt}>Add New Supplier</Text>
                 </TouchableOpacity>
                 {showNewVendor && (
                   <View style={styles.formCard}>
-                    <TextInput style={styles.input} placeholder="Vendor Name *" value={vName} onChangeText={setVName} />
+                    <TextInput style={styles.input} placeholder="Supplier Name *" value={vName} onChangeText={setVName} />
                     <TextInput style={styles.input} placeholder="WhatsApp Number" keyboardType="phone-pad" value={vWhatsapp} onChangeText={setVWhatsapp} />
                     <TextInput style={styles.input} placeholder="GSTIN (Optional)" value={vGstin} onChangeText={setVGstin} />
                     <TouchableOpacity style={styles.saveBtn} onPress={handleSaveVendor} disabled={savingVendor}>
-                      <Text style={styles.btnWhiteTxt}>{savingVendor ? 'Saving...' : 'Save Vendor'}</Text>
+                      <Text style={styles.btnWhiteTxt}>{savingVendor ? 'Saving...' : 'Save Supplier'}</Text>
                     </TouchableOpacity>
                   </View>
                 )}
@@ -670,7 +670,7 @@ export default function PurchaseErpModal({
             ) : (
               <View style={{ gap: 10, paddingBottom: 24 }}>
                 {batches.length === 0 ? (
-                  <Text style={styles.sub}>Add expiry dates on GRN or bill scan</Text>
+                  <Text style={styles.sub}>Add expiry dates when receiving stock or scanning a bill</Text>
                 ) : (
                   batches.map((b) => (
                     <View key={b.id} style={styles.itemCard}>
@@ -686,7 +686,7 @@ export default function PurchaseErpModal({
                       </Text>
                       {b.derivedRemainingQty > 0 && (b.expiryState === 'expired' || b.expiryState === 'expiring_3d') && (
                         <TouchableOpacity style={styles.disposeBtn} onPress={() => disposeBatch(b.id)}>
-                          <Text style={styles.btnWhiteTxt}>Dispose Expired</Text>
+                          <Text style={styles.btnWhiteTxt}>Remove Expired</Text>
                         </TouchableOpacity>
                       )}
                     </View>

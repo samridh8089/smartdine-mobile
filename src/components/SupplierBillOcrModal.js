@@ -179,7 +179,7 @@ export default function SupplierBillOcrModal({
       }
 
       if (!res.ok || !json?.success || !json?.draft) {
-        setErrorMsg(json?.error || 'Could not extract items from bill photo.');
+        setErrorMsg(json?.error || 'Could not read items from bill photo.');
         return;
       }
 
@@ -196,7 +196,7 @@ export default function SupplierBillOcrModal({
     } catch (err) {
       setErrorMsg(
         err?.name === 'AbortError'
-          ? 'Scan timed out under AI load. Please tap Extract again.'
+          ? 'Scan took too long. Please tap Scan again.'
           : err?.message || 'Network error while scanning bill'
       );
     } finally {
@@ -328,11 +328,11 @@ export default function SupplierBillOcrModal({
         return;
       }
       if (res.status === 409 && json?.code === 'DUPLICATE_INVOICE_COMMIT') {
-        setErrorMsg(json.error || 'Bill stock-in is already recorded. Refresh inventory to confirm.');
+        setErrorMsg(json.error || 'This bill was already added. Refresh stock to check.');
         return;
       }
       if (!res.ok || !json?.success) {
-        setErrorMsg(json?.error || 'Could not stock in scanned bill.');
+        setErrorMsg(json?.error || 'Could not add items from bill.');
         return;
       }
       Alert.alert(
@@ -342,7 +342,7 @@ export default function SupplierBillOcrModal({
       onSuccess?.();
       onClose?.();
     } catch (err) {
-      setErrorMsg(err?.message || 'Commit failed');
+      setErrorMsg(err?.message || 'Could not save bill');
     } finally {
       commitLockRef.current = false;
       setCommitting(false);
@@ -361,8 +361,8 @@ export default function SupplierBillOcrModal({
         <View style={styles.sheet}>
           <View style={styles.header}>
             <View>
-              <Text style={styles.title}>Scan Supplier Bill (AI OCR)</Text>
-              <Text style={styles.sub}>Up to 4 pages · Pack unwrap · Bilingual match &amp; GST</Text>
+              <Text style={styles.title}>Scan Supplier Bill</Text>
+              <Text style={styles.sub}>Up to 4 pages · Reads packs, Hindi/English &amp; GST</Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
               <Ionicons name="close" size={20} color="#475569" />
@@ -413,7 +413,7 @@ export default function SupplierBillOcrModal({
             {pickerLineIdx !== null ? (
               <View style={{ gap: 8, paddingBottom: 24 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Text style={styles.title}>Map Bill Row to Stock Item</Text>
+                  <Text style={styles.title}>Match Bill Item to Stock</Text>
                   <TouchableOpacity onPress={() => setPickerLineIdx(null)}>
                     <Text style={{ color: '#0284c7', fontWeight: '800', fontSize: 12 }}>Back</Text>
                   </TouchableOpacity>
@@ -434,7 +434,7 @@ export default function SupplierBillOcrModal({
                     setPickerLineIdx(null);
                   }}
                 >
-                  <Text style={{ fontWeight: '800', color: '#059669' }}>+ Create New Material</Text>
+                  <Text style={{ fontWeight: '800', color: '#059669' }}>+ Create New Item</Text>
                 </TouchableOpacity>
                 {filteredCatalog.slice(0, 40).map((it) => (
                   <TouchableOpacity
@@ -493,7 +493,7 @@ export default function SupplierBillOcrModal({
                       ) : (
                         <>
                           <Ionicons name="sparkles" size={16} color="#ffffff" />
-                          <Text style={styles.scanCtaText}>Extract {pages.length} Page(s) with Gemini</Text>
+                          <Text style={styles.scanCtaText}>Scan {pages.length} Page(s)</Text>
                         </>
                       )}
                     </TouchableOpacity>
@@ -510,7 +510,7 @@ export default function SupplierBillOcrModal({
                     <TextInput style={styles.input} value={invoiceNumber} onChangeText={setInvoiceNumber} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.label}>Freight ₹</Text>
+                    <Text style={styles.label}>Transport ₹</Text>
                     <TextInput
                       style={styles.input}
                       keyboardType="numeric"
@@ -522,7 +522,7 @@ export default function SupplierBillOcrModal({
                     />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.label}>Disc ₹</Text>
+                    <Text style={styles.label}>Discount ₹</Text>
                     <TextInput
                       style={styles.input}
                       keyboardType="numeric"
@@ -545,7 +545,7 @@ export default function SupplierBillOcrModal({
                     }}
                   >
                     <Text style={[styles.pillText, gstExcludedFromCost && styles.pillTextActive]}>
-                      {gstExcludedFromCost ? '✓ Exclude GST (ITC)' : 'Include GST in Cost'}
+                      {gstExcludedFromCost ? '✓ Exclude GST' : 'Include GST in Cost'}
                     </Text>
                   </TouchableOpacity>
 
@@ -554,7 +554,7 @@ export default function SupplierBillOcrModal({
                     onPress={() => setSaveVendorIfNew(!saveVendorIfNew)}
                   >
                     <Text style={[styles.pillText, saveVendorIfNew && styles.pillTextActive]}>
-                      {saveVendorIfNew ? '✓ Save Vendor' : 'Do Not Save Vendor'}
+                      {saveVendorIfNew ? '✓ Save Supplier' : 'Do Not Save Supplier'}
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -583,7 +583,7 @@ export default function SupplierBillOcrModal({
                     >
                       <Text style={styles.matchText}>
                         {line.matchedItemName
-                          ? `Mapped: ${line.matchedItemName} (${line.qtyInItemUnit} ${line.convertCatalogUnitTo || line.matchedItemUnit})`
+                          ? `Matched: ${line.matchedItemName} (${line.qtyInItemUnit} ${line.convertCatalogUnitTo || line.matchedItemUnit})`
                           : `+ Create: ${line.newItemName || line.rawName} (${line.newItemUnit})`}
                       </Text>
                       <Text style={{ fontSize: 11, fontWeight: '800', color: '#4f46e5' }}>Change</Text>
@@ -600,7 +600,7 @@ export default function SupplierBillOcrModal({
                           onPress={() => handleContentUnitChange(idx, line.detectedPackUnit)}
                         >
                           <Text style={{ fontSize: 10, fontWeight: '800', color: '#047857' }}>
-                            Auto-Fetch Unit: Switch {line.matchedItemUnit} → {line.detectedPackSize} {line.detectedPackUnit}
+                            Use pack size: Switch {line.matchedItemUnit} → {line.detectedPackSize} {line.detectedPackUnit}
                           </Text>
                         </TouchableOpacity>
                       )}
@@ -745,7 +745,7 @@ export default function SupplierBillOcrModal({
                 {committing ? (
                   <ActivityIndicator color="#ffffff" />
                 ) : (
-                  <Text style={styles.commitBtnText}>Confirm &amp; Stock-In</Text>
+                  <Text style={styles.commitBtnText}>Confirm &amp; Add to Stock</Text>
                 )}
               </TouchableOpacity>
             </View>
