@@ -383,8 +383,15 @@ export function doesOrderBelongToRider({ order, profile = null, restaurantSettin
 
   const notes = String(order.rawTakeawayNotes ?? order.takeaway_notes ?? '');
   const dispatch = order.delivery_dispatch || order.dbDispatch || null;
-  const dispatchProvider = String(dispatch?.provider || order.provider || '').toLowerCase();
-  if (dispatchProvider === 'borzo' || dispatchProvider === 'shiprocket_quick') {
+  const dispatchProvider = String(
+    dispatch?.provider || order.deliveryProvider || order.delivery_provider || order.provider || ''
+  ).toLowerCase();
+  if (
+    dispatchProvider === 'borzo' ||
+    dispatchProvider === 'shiprocket_quick' ||
+    dispatchProvider === 'rapido' ||
+    /COURIER\s*:\s*(?:Rapido|Borzo|Shiprocket)/i.test(notes)
+  ) {
     return false;
   }
   const assignedRiderId = extractTakeawayNoteTag(notes, 'RIDER_ID') || dispatch?.rider_id || null;
@@ -508,8 +515,10 @@ export function calculateRiderFloatingSummary({ orders = [], restaurantSettings 
 
   for (const ord of orders || []) {
     if (!ord) continue;
-    const dispatchProvider = String(ord.delivery_dispatch?.provider || ord.dbDispatch?.provider || ord.provider || '').toLowerCase();
-    if (dispatchProvider === 'borzo' || dispatchProvider === 'shiprocket_quick') continue;
+    const dispatchProvider = String(
+      ord.delivery_dispatch?.provider || ord.dbDispatch?.provider || ord.deliveryProvider || ord.delivery_provider || ord.provider || ''
+    ).toLowerCase();
+    if (dispatchProvider === 'borzo' || dispatchProvider === 'shiprocket_quick' || dispatchProvider === 'rapido') continue;
     const status = ord.orderStatus ?? ord.status;
     if (status === 'cancelled') continue;
     if (status !== 'completed') continue;
@@ -518,6 +527,7 @@ export function calculateRiderFloatingSummary({ orders = [], restaurantSettings 
     if (!Number.isFinite(createdMs) || createdMs > endMs) continue;
 
     const notes = String(ord.rawTakeawayNotes ?? ord.takeaway_notes ?? '');
+    if (/COURIER\s*:\s*(?:Rapido|Borzo|Shiprocket)/i.test(notes)) continue;
     const method = String(ord.paymentMethod ?? ord.payment_method ?? '').toLowerCase().trim();
     const isExplicitOnline = ['upi', 'card', 'online', 'razorpay', 'split'].includes(method) ||
       (/PAYMENT:\s*(?:UPI|ONLINE|RAZORPAY|CARD)/i.test(notes) && method !== 'cash');

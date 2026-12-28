@@ -4,7 +4,7 @@ import { useUiLanguage } from '../lib/uiCopy';
 import {
   View, Text, StyleSheet, TouchableOpacity, Alert,
   ActivityIndicator, Modal, TextInput, ScrollView, Linking,
-  Platform, AppState,
+  Platform, AppState, Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-icons';
@@ -86,6 +86,7 @@ export default function AccountScreen({ route }) {
   const [editRestName, setEditRestName] = useState('');
   const [editRestPhone, setEditRestPhone] = useState('');
   const [editRestGstin, setEditRestGstin] = useState('');
+  const [editRapidoParcelEnabled, setEditRapidoParcelEnabled] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
 
   // Customer Reward Game / Spin Settings State (Owner Parity)
@@ -258,8 +259,17 @@ export default function AccountScreen({ route }) {
         ...(rest?.settings || {}),
         phone: editRestPhone.trim(),
         gstin: editRestGstin.trim(),
+        delivery_rapido_parcel_enabled: Boolean(editRapidoParcelEnabled),
       };
       await supabase.from('restaurants').update({ name: editRestName.trim(), settings }).eq('id', restaurantId);
+      await fetchWithAuth('/api/staff/customer-ux-settings', {
+        method: 'POST',
+        body: JSON.stringify({
+          restaurantId,
+          type: 'rapido_parcel',
+          enabled: Boolean(editRapidoParcelEnabled),
+        }),
+      }).catch(() => null);
       setRestaurantData(prev => ({ ...prev, name: editRestName.trim(), settings }));
       Alert.alert('Settings Saved', 'Restaurant profile and settings updated successfully.');
       setSettingsModalVisible(false);
@@ -767,6 +777,7 @@ export default function AccountScreen({ route }) {
                 setEditRestName(restaurantData?.name || restaurantName || '');
                 setEditRestPhone(restaurantData?.settings?.phone || '');
                 setEditRestGstin(restaurantData?.settings?.gstin || '');
+                setEditRapidoParcelEnabled(restaurantData?.settings?.delivery_rapido_parcel_enabled === true);
                 setSettingsModalVisible(true);
               }}
             >
@@ -1177,6 +1188,23 @@ export default function AccountScreen({ route }) {
               placeholder="e.g. 08AAAAA0000A1Z5"
               autoCapitalize="characters"
             />
+
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, padding: 12, borderRadius: 10, borderWidth: 1, borderColor: '#e2e8f0', backgroundColor: '#f8fafc' }}>
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: '#0f172a' }}>
+                  Rapido Parcel (Self-Book Power)
+                </Text>
+                <Text style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                  Keep delivery open even with 0 Own Riders / Borzo. Book Rapido yourself &amp; log fare.
+                </Text>
+              </View>
+              <Switch
+                value={editRapidoParcelEnabled}
+                onValueChange={setEditRapidoParcelEnabled}
+                trackColor={{ false: '#cbd5e1', true: '#059669' }}
+                thumbColor="#ffffff"
+              />
+            </View>
 
             <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
               <TouchableOpacity onPress={() => setSettingsModalVisible(false)} style={styles.cancelBtn}>

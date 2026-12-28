@@ -659,7 +659,7 @@ export default function ReportsScreen({ route }) {
                 <View style={styles.metricTile}>
                   <Text style={styles.metricTileValue}>{borzoLedger.summary?.totalDispatches || 0}</Text>
                   <Text style={styles.metricTileLabel}>
-                    Borzo Orders ({borzoLedger.summary?.cancelledDispatches || 0} Cancelled)
+                    Courier Orders ({borzoLedger.summary?.cancelledDispatches || 0} Cancelled{(borzoLedger.summary?.rapidoDispatches || 0) > 0 ? ` · ${borzoLedger.summary.rapidoDispatches} Rapido` : ''})
                   </Text>
                 </View>
                 <View style={styles.metricTile}>
@@ -673,7 +673,8 @@ export default function ReportsScreen({ route }) {
                     {formatCurrency(borzoLedger.summary?.totalWalletDeducted ?? borzoLedger.summary?.totalBorzoWalletDeducted ?? 0)}
                   </Text>
                   <Text style={styles.metricTileLabel}>
-                    Borzo Wallet Cost ({formatCurrency(borzoLedger.summary?.totalBorzoWalletDeducted || 0)} + Platform Fee {formatCurrency(borzoLedger.summary?.totalMaintenanceFee || 0)})
+                    Wallet Cost ({formatCurrency(borzoLedger.summary?.totalBorzoWalletDeducted || 0)} + Fee {formatCurrency(borzoLedger.summary?.totalMaintenanceFee || 0)})
+                    {(borzoLedger.summary?.totalSelfPaidCourierFee || 0) > 0 ? ` · Rapido Self-Paid ${formatCurrency(borzoLedger.summary.totalSelfPaidCourierFee)}` : ''}
                   </Text>
                 </View>
                 <View style={styles.metricTile}>
@@ -703,7 +704,7 @@ export default function ReportsScreen({ route }) {
                   <View key={row.id} style={[styles.listRow, { flexDirection: 'column', alignItems: 'stretch' }]}>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                       <Text style={{ fontSize: 13, fontWeight: '800', color: '#0f172a' }}>
-                        {row.orderNumber} · {row.provider === 'shiprocket_quick' ? (row.courierPartnerName || 'Shiprocket') : 'Borzo'} #{row.borzoOrderId || '—'}
+                        {row.orderNumber} · {row.isSelfPaid || row.provider === 'rapido' ? 'Rapido (Self-Paid)' : row.provider === 'shiprocket_quick' ? (row.courierPartnerName || 'Shiprocket') : 'Borzo'} #{row.borzoOrderId || '—'}
                       </Text>
                       <Text
                         style={{
@@ -717,7 +718,9 @@ export default function ReportsScreen({ route }) {
                     </View>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 }}>
                       <Text style={styles.topSubtext}>
-                        Cust: {formatCurrency(row.customerPaidFee)} · {row.provider === 'shiprocket_quick' ? 'Shiprocket' : 'Borzo'}: {formatCurrency(row.borzoWalletDeducted ?? 0)} + Fee: {formatCurrency(row.isCancelled ? 0 : (row.maintenanceFee ?? 0))} = {formatCurrency(row.totalWalletDeducted ?? row.borzoWalletDeducted ?? 0)}
+                        {row.isSelfPaid || row.provider === 'rapido'
+                          ? `Cust: ${formatCurrency(row.customerPaidFee)} · Rapido Paid: ${formatCurrency(row.selfPaidCourierFee ?? 0)} · Wallet: ₹0`
+                          : `Cust: ${formatCurrency(row.customerPaidFee)} · ${row.provider === 'shiprocket_quick' ? 'Shiprocket' : 'Borzo'}: ${formatCurrency(row.borzoWalletDeducted ?? 0)} + Fee: ${formatCurrency(row.isCancelled ? 0 : (row.maintenanceFee ?? 0))} = ${formatCurrency(row.totalWalletDeducted ?? row.borzoWalletDeducted ?? 0)}`}
                         {row.distanceKm ? ` · ${row.distanceKm} km` : ''}
                       </Text>
                       <Text

@@ -4,7 +4,7 @@ import { useUiLanguage } from '../lib/uiCopy';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
   ActivityIndicator, ScrollView, RefreshControl, Platform,
-  Alert, TextInput, Modal, Vibration, Linking,
+  Alert, TextInput, Modal, Vibration, Linking, Share, Clipboard,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialIcons } from '@expo/vector-icons';
@@ -29,6 +29,31 @@ const PENDING_OWNER_ORDERS_KEY = '@smartdine_owner_pending_orders';
 function isOrderPaymentSettled(status) {
   const s = String(status || '').toLowerCase().trim();
   return s === 'paid' || s === 'completed' || s === 'partially_refunded' || s === 'refunded';
+}
+
+function getMobileRapidoDetails(order) {
+  if (!order) return { custName: 'Customer', custPhone: '', addr: 'Customer Address', formatted: '' };
+  const notes = `${String(order.takeaway_notes || '')} | ${String(order.special_instructions || '')}`;
+  const nameMatch = notes.match(/(?:CUSTOMER|NAME)\s*:\s*([^|\n]+)/i);
+  const phoneMatch = notes.match(/PHONE\s*:\s*([+\d\s-]{8,20})/i);
+  const addrMatch = notes.match(/ADDRESS\s*:\s*([^|\n]+)/i);
+  const custName = String(order.customer_name || (nameMatch ? nameMatch[1] : '') || 'Customer').trim();
+  const rawPhone = String(order.customer_phone || (phoneMatch ? phoneMatch[1] : '') || '').trim();
+  const digits = rawPhone.replace(/\D/g, '');
+  const custPhone = digits.length >= 10 ? digits.slice(-10) : rawPhone;
+  const addr = String((addrMatch ? addrMatch[1] : '') || order.table_name || 'Customer Address')
+    .replace(/\[DELIVERY\]\s*/i, '')
+    .trim();
+  return {
+    custName,
+    custPhone,
+    addr,
+    formatted: `Name: ${custName}\nPhone: ${custPhone || 'See Order'}\nDrop Address: ${addr}`,
+  };
+}
+
+function getMobileRapidoCopyText(order) {
+  return getMobileRapidoDetails(order).formatted;
 }
 
 function parseMobileRefundDetails(order) {
@@ -106,6 +131,11 @@ export default function OrdersScreen({ route }) {
   const [deliveryQuoteLoading, setDeliveryQuoteLoading] = useState(false);
   const [selectedCourierProvider, setSelectedCourierProvider] = useState(null);
   const [showPreAcceptModal, setShowPreAcceptModal] = useState(false);
+  const [showRapidoBox, setShowRapidoBox] = useState(false);
+  const [rapidoFareInput, setRapidoFareInput] = useState('');
+  const [rapidoRefInput, setRapidoRefInput] = useState('');
+  const [rapidoTrackInput, setRapidoTrackInput] = useState('');
+  const [rapidoSaving, setRapidoSaving] = useState(false);
 
   // ─── 2. useRef Declarations ───────────────────────────────────────────
   const selectedDateRef = useRef(selectedDate);
@@ -387,6 +417,93 @@ export default function OrdersScreen({ route }) {
     }
   }, [deliveryQuoteState, loadDeliveryStatusForOrder, loadOrders, restaurantId, selectedCourierProvider]);
 
+  const copyMobileField = useCallback(async (text, label) => {
+    if (!text) return false;
+    let copied = false;
+    try {
+      if (Clipboard && typeof Clipboard.setString === 'function') {
+        Clipboard.setString(text);
+        copied = true;
+      }
+    } catch (_) {}
+    if (!copied) {
+      try {
+        await Share.share({ message: text });
+      } catch (_) {}
+    } else {
+      Alert.alert(`${label} Copied`, `${text}`);
+    }
+    return copied;
+  }, []);
+
+  const handleCopyAndOpenRapido = useCallback(async (order) => {
+    const details = getMobileRapidoDetails(order);
+    const copyText = details.addr || details.formatted;
+    let copied = false;
+    try {
+      if (Clipboard && typeof Clipboard.setString === 'function') {
+        Clipboard.setString(copyText);
+        copied = true;
+      }
+    } catch (_) {}
+    if (!copied) {
+      try {
+        await Share.share({ message: copyText });
+      } catch (_) {}
+    }
+    const storeFallback = Platform.OS === 'ios'
+      ? 'https://apps.apple.com/in/app/id1198464606'
+      : 'https://play.google.com/store/apps/details?id=com.rapido.passenger';
+    Linking.openURL('rapido://home_c2c_local?af_deeplink=true&af_dp=rapido%3A%2F%2Fhome_c2c_local')
+      .catch(() => Linking.openURL('https://m.rapido.cc/Ewte/s9iw5nym'))
+      .catch(() => (Platform.OS === 'android'
+        ? Linking.openURL('market://details?id=com.rapido.passenger').catch(() => Linking.openURL(storeFallback))
+        : Linking.openURL(storeFallback)))
+      .catch(() => {});
+    if (copied) {
+      Alert.alert('Address Copied', 'Drop address copied! Paste in Rapido Drop box, then enter fare below.');
+    }
+  }, []);
+
+  const handleMobileSaveRapidoRecord = useCallback(async (order) => {
+    if (!order?.id || !restaurantId) return;
+    const parsedFare = Number(String(rapidoFareInput || '').trim());
+    if (!String(rapidoFareInput || '').trim() || !Number.isFinite(parsedFare) || parsedFare < 0) {
+      Alert.alert('Rapido Fare Required', 'Enter the Rapido fare amount paid (₹).');
+      return;
+    }
+    setRapidoSaving(true);
+    try {
+      const res = await fetchWithAuth('/api/delivery/dispatch', {
+        method: 'POST',
+        body: JSON.stringify({
+          orderId: order.id,
+          restaurantId,
+          providerType: 'rapido',
+          courierFee: parsedFare,
+          rapidoOrderId: rapidoRefInput.trim() || undefined,
+          trackingUrl: rapidoTrackInput.trim() || undefined,
+          orderAmount: getAuthoritativeOrderTotal(order),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res?.ok || !json?.success) {
+        throw new Error(json?.message || 'Failed to save Rapido record');
+      }
+      setShowRapidoBox(false);
+      setRapidoFareInput('');
+      setRapidoRefInput('');
+      setRapidoTrackInput('');
+      Alert.alert('Rapido Saved', `Rapido Parcel recorded (₹${parsedFare}). Logged in Courier Ledger.`);
+      await loadDeliveryStatusForOrder(order);
+      loadOrders();
+    } catch (err) {
+      Alert.alert('Error', err?.message || 'Unable to save Rapido record');
+    } finally {
+      setRapidoSaving(false);
+    }
+  }, [loadDeliveryStatusForOrder, loadOrders, rapidoFareInput, rapidoRefInput, rapidoTrackInput, restaurantId]);
+
   // ─── 4. useEffect Declarations ────────────────────────────────────────
   useEffect(() => {
     selectedDateRef.current = selectedDate;
@@ -397,6 +514,10 @@ export default function OrdersScreen({ route }) {
     deliveryCheckOrderIdRef.current = null;
     setLastWaMagicUrl(null);
     setShowWaRiderBox(false);
+    setShowRapidoBox(false);
+    setRapidoFareInput('');
+    setRapidoRefInput('');
+    setRapidoTrackInput('');
     setDeliveryQuoteState(null);
     setSelectedCourierProvider(null);
     if (selectedOrder?.id) {
@@ -1903,20 +2024,27 @@ export default function OrdersScreen({ route }) {
                     {dInfo ? (
                       <View style={{ gap: 4 }}>
                         <Text style={{ fontSize: 13, fontWeight: '800', color: '#0f172a' }}>
-                          {dInfo.courierPartnerName || (dInfo.provider === 'borzo' ? 'Borzo' : dInfo.provider === 'shiprocket_quick' ? 'Shiprocket' : 'In-House / Local')} · {String(dInfo.status || '').toUpperCase()}
+                          {dInfo.provider === 'rapido'
+                            ? 'Rapido Parcel (Self-Paid)'
+                            : dInfo.courierPartnerName || (dInfo.provider === 'borzo' ? 'Borzo' : dInfo.provider === 'shiprocket_quick' ? 'Shiprocket' : 'In-House / Local')} · {String(dInfo.status || '').toUpperCase()}
                         </Text>
+                        {dInfo.provider === 'rapido' && (
+                          <Text style={{ fontSize: 11, color: '#059669', fontWeight: '700' }}>
+                            Rapido Fare: ₹{Number(dInfo.courierFee || 0)} (Self-Paid · Wallet ₹0)
+                          </Text>
+                        )}
                         {!!dInfo.riderName && (
                           <Text style={{ fontSize: 12, color: '#334155', fontWeight: '600' }}>
                             Rider: {dInfo.riderName} {dInfo.riderPhone ? `(${dInfo.riderPhone})` : ''}
                           </Text>
                         )}
-                        {!!(lastWaMagicUrl || dInfo.trackingUrl) && (
+                        {/^https?:\/\//i.test(String(lastWaMagicUrl || dInfo.trackingUrl || '').trim()) && (
                           <TouchableOpacity
-                            style={{ marginTop: 6, backgroundColor: '#059669', borderRadius: 8, paddingVertical: 8, alignItems: 'center' }}
-                            onPress={() => Linking.openURL(lastWaMagicUrl || dInfo.trackingUrl).catch(() => {})}
+                            style={{ marginTop: 6, backgroundColor: dInfo.provider === 'rapido' ? '#FFCB1E' : '#059669', borderRadius: 8, paddingVertical: 8, alignItems: 'center' }}
+                            onPress={() => Linking.openURL(String(lastWaMagicUrl || dInfo.trackingUrl).trim()).catch(() => {})}
                           >
-                            <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>
-                              {lastWaMagicUrl ? 'Open WhatsApp Rider Chat' : 'Open Live Tracking / Rider Link'}
+                            <Text style={{ color: dInfo.provider === 'rapido' ? '#0f172a' : '#fff', fontSize: 12, fontWeight: '800' }}>
+                              {lastWaMagicUrl ? 'Open WhatsApp Rider Chat' : dInfo.provider === 'rapido' ? 'Open Rapido Tracking' : 'Open Live Tracking / Rider Link'}
                             </Text>
                           </TouchableOpacity>
                         )}
@@ -2067,11 +2195,121 @@ export default function OrdersScreen({ route }) {
                           </ScrollView>
                         )}
 
-                        <TouchableOpacity onPress={() => setShowWaRiderBox((p) => !p)}>
-                          <Text style={{ fontSize: 12, fontWeight: '800', color: '#059669' }}>
-                            {showWaRiderBox ? 'Hide WhatsApp Link' : '+ Send WhatsApp Link'}
-                          </Text>
-                        </TouchableOpacity>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                          <TouchableOpacity onPress={() => { setShowWaRiderBox((p) => !p); setShowRapidoBox(false); }}>
+                            <Text style={{ fontSize: 12, fontWeight: '800', color: '#059669' }}>
+                              {showWaRiderBox ? 'Hide WhatsApp Link' : '+ Send WhatsApp Link'}
+                            </Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            onPress={() => { setShowRapidoBox((p) => !p); setShowWaRiderBox(false); }}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 6,
+                              backgroundColor: showRapidoBox ? '#FFCB1E' : '#ffffff',
+                              borderWidth: 1,
+                              borderColor: showRapidoBox ? '#f59e0b' : '#cbd5e1',
+                              borderRadius: 8,
+                              paddingHorizontal: 10,
+                              paddingVertical: 5,
+                            }}
+                          >
+                            <View style={{ width: 16, height: 16, borderRadius: 4, backgroundColor: '#FFCB1E', borderWidth: 1, borderColor: 'rgba(15,23,42,0.2)', alignItems: 'center', justifyContent: 'center' }}>
+                              <Text style={{ fontSize: 10, fontWeight: '900', color: '#0f172a' }}>R</Text>
+                            </View>
+                            <Text style={{ fontSize: 12, fontWeight: '800', color: '#0f172a' }}>
+                              {showRapidoBox ? 'Hide Rapido Parcel' : 'Rapido Parcel'}
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+
+                        {showRapidoBox && (
+                          <View style={{ gap: 8, backgroundColor: '#ffffff', padding: 10, borderRadius: 10, borderWidth: 1, borderColor: '#cbd5e1' }}>
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                              <Text style={{ fontSize: 12, fontWeight: '800', color: '#0f172a', flex: 1 }}>
+                                Rapido Parcel
+                              </Text>
+                              <TouchableOpacity
+                                onPress={() => handleCopyAndOpenRapido(selectedOrder)}
+                                style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#FFCB1E', borderWidth: 1, borderColor: '#f59e0b', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7 }}
+                              >
+                                <View style={{ width: 16, height: 16, borderRadius: 4, backgroundColor: '#0f172a', alignItems: 'center', justifyContent: 'center' }}>
+                                  <Text style={{ fontSize: 10, fontWeight: '900', color: '#FFCB1E' }}>R</Text>
+                                </View>
+                                <Text style={{ color: '#0f172a', fontSize: 11, fontWeight: '900' }}>
+                                  Rapido Parcel · Copy &amp; Open
+                                </Text>
+                              </TouchableOpacity>
+                            </View>
+                            <View style={{ backgroundColor: '#f8fafc', padding: 8, borderRadius: 6, borderWidth: 1, borderColor: '#e2e8f0', gap: 6 }}>
+                              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                                <Text selectable style={{ flex: 1, fontSize: 11, color: '#334155' }}>
+                                  Drop: {getMobileRapidoDetails(selectedOrder).addr}
+                                </Text>
+                                <TouchableOpacity
+                                  onPress={() => copyMobileField(getMobileRapidoDetails(selectedOrder).addr, 'Address')}
+                                  style={{ backgroundColor: '#fff', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4 }}
+                                >
+                                  <Text style={{ fontSize: 10, fontWeight: '700', color: '#0f172a' }}>Copy Address</Text>
+                                </TouchableOpacity>
+                              </View>
+                              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, borderTopWidth: 1, borderTopColor: '#e2e8f0', paddingTop: 6 }}>
+                                <Text selectable style={{ flex: 1, fontSize: 11, color: '#334155' }}>
+                                  Name: {getMobileRapidoDetails(selectedOrder).custName}
+                                </Text>
+                                <TouchableOpacity
+                                  onPress={() => copyMobileField(getMobileRapidoDetails(selectedOrder).custName, 'Name')}
+                                  style={{ backgroundColor: '#fff', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4 }}
+                                >
+                                  <Text style={{ fontSize: 10, fontWeight: '700', color: '#0f172a' }}>Copy Name</Text>
+                                </TouchableOpacity>
+                              </View>
+                              {Boolean(getMobileRapidoDetails(selectedOrder).custPhone) && (
+                                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, borderTopWidth: 1, borderTopColor: '#e2e8f0', paddingTop: 6 }}>
+                                  <Text selectable style={{ flex: 1, fontSize: 11, color: '#334155' }}>
+                                    Mobile: {getMobileRapidoDetails(selectedOrder).custPhone}
+                                  </Text>
+                                  <TouchableOpacity
+                                    onPress={() => copyMobileField(getMobileRapidoDetails(selectedOrder).custPhone, 'Phone')}
+                                    style={{ backgroundColor: '#fff', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4 }}
+                                  >
+                                    <Text style={{ fontSize: 10, fontWeight: '700', color: '#0f172a' }}>Copy Phone</Text>
+                                  </TouchableOpacity>
+                                </View>
+                              )}
+                            </View>
+                            <TextInput
+                              value={rapidoFareInput}
+                              onChangeText={setRapidoFareInput}
+                              keyboardType="numeric"
+                              placeholder="Rapido Fare Paid (₹) *"
+                              style={{ backgroundColor: '#fff', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, padding: 8, fontSize: 12, color: '#0f172a' }}
+                            />
+                            <TextInput
+                              value={rapidoRefInput}
+                              onChangeText={setRapidoRefInput}
+                              placeholder="Booking ID (Optional)"
+                              style={{ backgroundColor: '#fff', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, padding: 8, fontSize: 12, color: '#0f172a' }}
+                            />
+                            <TextInput
+                              value={rapidoTrackInput}
+                              onChangeText={setRapidoTrackInput}
+                              placeholder="Rapido Track Link (Optional)"
+                              autoCapitalize="none"
+                              style={{ backgroundColor: '#fff', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, padding: 8, fontSize: 12, color: '#0f172a' }}
+                            />
+                            <TouchableOpacity
+                              disabled={rapidoSaving}
+                              onPress={() => handleMobileSaveRapidoRecord(selectedOrder)}
+                              style={{ backgroundColor: '#059669', borderRadius: 8, paddingVertical: 10, alignItems: 'center', opacity: rapidoSaving ? 0.6 : 1 }}
+                            >
+                              <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>
+                                {rapidoSaving ? 'Saving...' : 'Save Rapido Record (Wallet ₹0)'}
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
+                        )}
 
                         {showWaRiderBox && (
                           <View style={{ gap: 6, backgroundColor: '#ecfdf5', padding: 10, borderRadius: 10, borderWidth: 1, borderColor: '#a7f3d0' }}>
@@ -2312,7 +2550,8 @@ export default function OrdersScreen({ route }) {
               const ownCount = ownList.length;
               const cands = Array.isArray(deliveryQuoteState?.candidates) ? deliveryQuoteState.candidates : [];
               const avail3p = cands.filter((c) => c.available);
-              const noRidersAtAll = Boolean(isFresh && ownCount === 0 && avail3p.length === 0);
+              const hasRapidoBackup = deliveryStatusState?.rapidoEnabled === true;
+              const noRidersAtAll = Boolean(isFresh && ownCount === 0 && avail3p.length === 0 && !hasRapidoBackup);
               const courierRows =
                 cands.length > 0
                   ? cands
@@ -2383,12 +2622,21 @@ export default function OrdersScreen({ route }) {
                             </Text>
                           </View>
                         ))}
+                        {hasRapidoBackup && (
+                          <View style={{ padding: 10, borderTopWidth: 1, borderTopColor: '#e2e8f0', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <View style={{ flex: 1, paddingRight: 8 }}>
+                              <Text style={{ fontSize: 12, fontWeight: '700', color: '#0f172a' }}>Rapido Parcel (Self-Book)</Text>
+                              <Text style={{ fontSize: 11, color: '#64748b' }}>Copy address, book Rapido &amp; log fare</Text>
+                            </View>
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: '#059669' }}>ON</Text>
+                          </View>
+                        )}
                       </View>
 
                       {noRidersAtAll && (
                         <View style={{ backgroundColor: '#f1f5f9', borderColor: '#cbd5e1', borderWidth: 1, borderRadius: 10, padding: 10 }}>
                           <Text style={{ fontSize: 11, fontWeight: '600', color: '#334155' }}>
-                            Own, Borzo &amp; Shiprocket unavailable — rider assign karne me dikkat ho sakti hai.
+                            No riders available right now (Own, Borzo &amp; Shiprocket unavailable). Rider assign karne me dikkat ho sakti hai.
                           </Text>
                         </View>
                       )}
