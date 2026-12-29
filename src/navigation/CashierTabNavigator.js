@@ -5,6 +5,11 @@ import CashierScreen from '../screens/CashierScreen';
 import WaiterPunchScreen from '../screens/WaiterPunchScreen';
 import AccountScreen from '../screens/AccountScreen';
 import { COLORS, FONTS } from '../lib/theme';
+import { withScreenErrorBoundary } from '../components/ScreenErrorBoundary';
+
+const SafeCashierScreen = withScreenErrorBoundary(CashierScreen, 'CashierOrdersPay');
+const SafeWaiterPunchScreen = withScreenErrorBoundary(WaiterPunchScreen, 'CashierPunch');
+const SafeAccountScreen = withScreenErrorBoundary(AccountScreen, 'CashierAccount');
 
 const Tab = createBottomTabNavigator();
 
@@ -31,7 +36,7 @@ export default function CashierTabNavigator({ route }) {
     >
       <Tab.Screen
         name="OrdersPay"
-        component={CashierScreen}
+        component={SafeCashierScreen}
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Orders & Pay',
@@ -42,7 +47,7 @@ export default function CashierTabNavigator({ route }) {
       />
       <Tab.Screen
         name="Punch"
-        component={WaiterPunchScreen}
+        component={SafeWaiterPunchScreen}
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Punch Order',
@@ -53,7 +58,7 @@ export default function CashierTabNavigator({ route }) {
       />
       <Tab.Screen
         name="Account"
-        component={AccountScreen}
+        component={SafeAccountScreen}
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Account',

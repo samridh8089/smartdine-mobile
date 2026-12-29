@@ -31,6 +31,27 @@ import OwnerWebScreen from './src/screens/OwnerWebScreen';
 import RiderScreen from './src/screens/RiderScreen';
 import DirectCustomerScreen from './src/screens/DirectCustomerScreen';
 import { getAssignedTableIdsForWaiter } from './src/lib/tableAssignments';
+import { withScreenErrorBoundary } from './src/components/ScreenErrorBoundary';
+
+const SafeLoginScreen = withScreenErrorBoundary(LoginScreen, 'Login');
+const SafeOwnerSignupScreen = withScreenErrorBoundary(OwnerSignupScreen, 'OwnerSignup');
+const SafeOwnerWebScreen = withScreenErrorBoundary(OwnerWebScreen, 'OwnerWebPortal');
+const SafeMainTabNavigator = withScreenErrorBoundary(MainTabNavigator, 'OwnerPortal');
+const SafeManagerTabNavigator = withScreenErrorBoundary(ManagerTabNavigator, 'ManagerPortal');
+const SafeSupervisorTabNavigator = withScreenErrorBoundary(SupervisorTabNavigator, 'SupervisorPortal');
+const SafeKitchenTabNavigator = withScreenErrorBoundary(KitchenTabNavigator, 'KitchenPortal');
+const SafeWaiterTabNavigator = withScreenErrorBoundary(WaiterTabNavigator, 'WaiterPortal');
+const SafeCashierTabNavigator = withScreenErrorBoundary(CashierTabNavigator, 'CashierPortal');
+const SafeRiderScreen = withScreenErrorBoundary(RiderScreen, 'RiderPortal');
+const SafeSuperAdminScreen = withScreenErrorBoundary(SuperAdminScreen, 'SuperAdmin');
+const SafeTableAssignmentScreen = withScreenErrorBoundary(TableAssignmentScreen, 'TableAssignment');
+const SafeStaffManagementScreen = withScreenErrorBoundary(StaffManagementScreen, 'StaffManagement');
+const SafeInventoryMobileScreen = withScreenErrorBoundary(InventoryMobileScreen, 'InventoryMobile');
+const SafeMenuMobileScreen = withScreenErrorBoundary(MenuMobileScreen, 'MenuMobile');
+const SafeSubscriptionScreen = withScreenErrorBoundary(SubscriptionScreen, 'Subscription');
+const SafePaymentHistoryScreen = withScreenErrorBoundary(PaymentHistoryScreen, 'PaymentHistory');
+const SafeAttendanceMobileScreen = withScreenErrorBoundary(AttendanceMobileScreen, 'AttendanceMobile');
+const SafeDirectCustomerScreen = withScreenErrorBoundary(DirectCustomerScreen, 'DirectCustomer');
 
 // Lock font scaling app-wide to prevent zoom and distortion
 if (Text.defaultProps == null) Text.defaultProps = {};
@@ -405,42 +426,42 @@ export default function App() {
           screenOptions={{ headerShown: false, animation: 'none' }}
         >
           {/* Auth */}
-          <Stack.Screen name="Login" component={LoginScreen} />
-          <Stack.Screen name="OwnerSignup" component={OwnerSignupScreen} />
+          <Stack.Screen name="Login" component={SafeLoginScreen} />
+          <Stack.Screen name="OwnerSignup" component={SafeOwnerSignupScreen} />
 
           {/* Owner Portal (Responsive Web Dashboard) */}
-          <Stack.Screen name="OwnerWebApp" component={OwnerWebScreen} />
-          <Stack.Screen name="MainApp" component={MainTabNavigator} />
+          <Stack.Screen name="OwnerWebApp" component={SafeOwnerWebScreen} />
+          <Stack.Screen name="MainApp" component={SafeMainTabNavigator} />
 
           {/* Manager Portal */}
-          <Stack.Screen name="ManagerApp" component={ManagerTabNavigator} />
+          <Stack.Screen name="ManagerApp" component={SafeManagerTabNavigator} />
 
           {/* Supervisor Portal */}
-          <Stack.Screen name="SupervisorApp" component={SupervisorTabNavigator} />
+          <Stack.Screen name="SupervisorApp" component={SafeSupervisorTabNavigator} />
 
           {/* Kitchen Staff Portal */}
-          <Stack.Screen name="KitchenApp" component={KitchenTabNavigator} />
+          <Stack.Screen name="KitchenApp" component={SafeKitchenTabNavigator} />
 
           {/* Waiter Portal */}
-          <Stack.Screen name="WaiterApp" component={WaiterTabNavigator} />
+          <Stack.Screen name="WaiterApp" component={SafeWaiterTabNavigator} />
 
           {/* Cashier Portal */}
-          <Stack.Screen name="CashierApp" component={CashierTabNavigator} />
-          <Stack.Screen name="RiderApp" component={RiderScreen} />
+          <Stack.Screen name="CashierApp" component={SafeCashierTabNavigator} />
+          <Stack.Screen name="RiderApp" component={SafeRiderScreen} />
 
           {/* Super Admin Portal */}
-          <Stack.Screen name="SuperAdmin" component={SuperAdminScreen} />
+          <Stack.Screen name="SuperAdmin" component={SafeSuperAdminScreen} />
 
           {/* Shared Operational Screens */}
-          <Stack.Screen name="TableAssignment" component={TableAssignmentScreen} />
-          <Stack.Screen name="StaffManagement" component={StaffManagementScreen} />
-          <Stack.Screen name="Inventory" component={InventoryMobileScreen} />
-          <Stack.Screen name="InventoryMobile" component={InventoryMobileScreen} />
-          <Stack.Screen name="MenuManagement" component={MenuMobileScreen} />
-          <Stack.Screen name="Subscription" component={SubscriptionScreen} />
-          <Stack.Screen name="PaymentHistory" component={PaymentHistoryScreen} />
-          <Stack.Screen name="AttendanceMobile" component={AttendanceMobileScreen} />
-          <Stack.Screen name="DirectCustomer" component={DirectCustomerScreen} />
+          <Stack.Screen name="TableAssignment" component={SafeTableAssignmentScreen} />
+          <Stack.Screen name="StaffManagement" component={SafeStaffManagementScreen} />
+          <Stack.Screen name="Inventory" component={SafeInventoryMobileScreen} />
+          <Stack.Screen name="InventoryMobile" component={SafeInventoryMobileScreen} />
+          <Stack.Screen name="MenuManagement" component={SafeMenuMobileScreen} />
+          <Stack.Screen name="Subscription" component={SafeSubscriptionScreen} />
+          <Stack.Screen name="PaymentHistory" component={SafePaymentHistoryScreen} />
+          <Stack.Screen name="AttendanceMobile" component={SafeAttendanceMobileScreen} />
+          <Stack.Screen name="DirectCustomer" component={SafeDirectCustomerScreen} />
         </Stack.Navigator>
       </NavigationContainer>
     </ErrorBoundary>

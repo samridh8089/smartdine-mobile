@@ -16,6 +16,19 @@ import AccountScreen from '../screens/AccountScreen';
 import OrdersScreen from '../screens/OrdersScreen';
 import ReportsScreen from '../screens/ReportsScreen';
 import DirectCustomerScreen from '../screens/DirectCustomerScreen';
+import { withScreenErrorBoundary } from '../components/ScreenErrorBoundary';
+
+const SafeDashboardScreen = withScreenErrorBoundary(DashboardScreen, 'ManagerOverview');
+const SafeKitchenScreen = withScreenErrorBoundary(KitchenScreen, 'ManagerKDS');
+const SafeWaiterOrdersScreen = withScreenErrorBoundary(WaiterOrdersScreen, 'ManagerOrders');
+const SafeOrdersScreen = withScreenErrorBoundary(OrdersScreen, 'ManagerAllOrders');
+const SafeTableAssignmentScreen = withScreenErrorBoundary(TableAssignmentScreen, 'ManagerTableAssignment');
+const SafeStaffManagementScreen = withScreenErrorBoundary(StaffManagementScreen, 'ManagerStaff');
+const SafeInventoryMobileScreen = withScreenErrorBoundary(InventoryMobileScreen, 'ManagerInventory');
+const SafeMenuMobileScreen = withScreenErrorBoundary(MenuMobileScreen, 'ManagerMenu');
+const SafeReportsScreen = withScreenErrorBoundary(ReportsScreen, 'ManagerReports');
+const SafeDirectCustomerScreen = withScreenErrorBoundary(DirectCustomerScreen, 'ManagerDirectCustomer');
+const SafeAccountScreen = withScreenErrorBoundary(AccountScreen, 'ManagerAccount');
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -24,9 +37,9 @@ function ManagerOrdersStack({ route }) {
   const profile = route?.params?.profile;
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="ManagerOrdersMain" component={WaiterOrdersScreen} initialParams={{ profile }} />
-      <Stack.Screen name="ManagerAllOrders" component={OrdersScreen} initialParams={{ profile }} />
-      <Stack.Screen name="TableAssignment" component={TableAssignmentScreen} initialParams={{ profile }} />
+      <Stack.Screen name="ManagerOrdersMain" component={SafeWaiterOrdersScreen} initialParams={{ profile }} />
+      <Stack.Screen name="ManagerAllOrders" component={SafeOrdersScreen} initialParams={{ profile }} />
+      <Stack.Screen name="TableAssignment" component={SafeTableAssignmentScreen} initialParams={{ profile }} />
     </Stack.Navigator>
   );
 }
@@ -35,14 +48,14 @@ function ManagerOpsStack({ route }) {
   const profile = route?.params?.profile;
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="ManagerOpsDashboard" component={DashboardScreen} initialParams={{ profile }} />
-      <Stack.Screen name="MenuManagement" component={MenuMobileScreen} initialParams={{ profile }} />
-      <Stack.Screen name="TableAssignment" component={TableAssignmentScreen} initialParams={{ profile }} />
-      <Stack.Screen name="StaffManagement" component={StaffManagementScreen} initialParams={{ profile }} />
-      <Stack.Screen name="Inventory" component={InventoryMobileScreen} initialParams={{ profile }} />
-      <Stack.Screen name="InventoryMobile" component={InventoryMobileScreen} initialParams={{ profile }} />
-      <Stack.Screen name="Reports" component={ReportsScreen} initialParams={{ profile }} />
-      <Stack.Screen name="DirectCustomer" component={DirectCustomerScreen} initialParams={{ profile }} />
+      <Stack.Screen name="ManagerOpsDashboard" component={SafeDashboardScreen} initialParams={{ profile }} />
+      <Stack.Screen name="MenuManagement" component={SafeMenuMobileScreen} initialParams={{ profile }} />
+      <Stack.Screen name="TableAssignment" component={SafeTableAssignmentScreen} initialParams={{ profile }} />
+      <Stack.Screen name="StaffManagement" component={SafeStaffManagementScreen} initialParams={{ profile }} />
+      <Stack.Screen name="Inventory" component={SafeInventoryMobileScreen} initialParams={{ profile }} />
+      <Stack.Screen name="InventoryMobile" component={SafeInventoryMobileScreen} initialParams={{ profile }} />
+      <Stack.Screen name="Reports" component={SafeReportsScreen} initialParams={{ profile }} />
+      <Stack.Screen name="DirectCustomer" component={SafeDirectCustomerScreen} initialParams={{ profile }} />
     </Stack.Navigator>
   );
 }
@@ -82,7 +95,7 @@ export default function ManagerTabNavigator({ route }) {
       />
       <Tab.Screen
         name="ManagerKDS"
-        component={KitchenScreen}
+        component={SafeKitchenScreen}
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Kitchen KDS',
@@ -104,7 +117,7 @@ export default function ManagerTabNavigator({ route }) {
       />
       <Tab.Screen
         name="ManagerStaff"
-        component={StaffManagementScreen}
+        component={SafeStaffManagementScreen}
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Staff Roster',
@@ -115,7 +128,7 @@ export default function ManagerTabNavigator({ route }) {
       />
       <Tab.Screen
         name="ManagerAccount"
-        component={AccountScreen}
+        component={SafeAccountScreen}
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Account',

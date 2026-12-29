@@ -9,6 +9,13 @@ import InventoryMobileScreen from '../screens/InventoryMobileScreen';
 import AttendanceMobileScreen from '../screens/AttendanceMobileScreen';
 import AccountScreen from '../screens/AccountScreen';
 import { COLORS, FONTS } from '../lib/theme';
+import { withScreenErrorBoundary } from '../components/ScreenErrorBoundary';
+
+const SafeKitchenScreen = withScreenErrorBoundary(KitchenScreen, 'KitchenKDS');
+const SafeMenuMobileScreen = withScreenErrorBoundary(MenuMobileScreen, 'KitchenMenu');
+const SafeInventoryMobileScreen = withScreenErrorBoundary(InventoryMobileScreen, 'KitchenInventory');
+const SafeAttendanceMobileScreen = withScreenErrorBoundary(AttendanceMobileScreen, 'KitchenAttendance');
+const SafeAccountScreen = withScreenErrorBoundary(AccountScreen, 'KitchenAccount');
 
 const Tab = createBottomTabNavigator();
 
@@ -40,7 +47,7 @@ export default function KitchenTabNavigator({ route }) {
     >
       <Tab.Screen
         name="Kitchen"
-        component={KitchenScreen}
+        component={SafeKitchenScreen}
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Kitchen',
@@ -51,7 +58,7 @@ export default function KitchenTabNavigator({ route }) {
       />
       <Tab.Screen
         name="Menu"
-        component={MenuMobileScreen}
+        component={SafeMenuMobileScreen}
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Smart Menu',
@@ -62,7 +69,7 @@ export default function KitchenTabNavigator({ route }) {
       />
       <Tab.Screen
         name="Inventory"
-        component={InventoryMobileScreen}
+        component={SafeInventoryMobileScreen}
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Stock',
@@ -73,7 +80,7 @@ export default function KitchenTabNavigator({ route }) {
       />
       <Tab.Screen
         name="Attendance"
-        component={AttendanceMobileScreen}
+        component={SafeAttendanceMobileScreen}
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Attendance',
@@ -84,7 +91,7 @@ export default function KitchenTabNavigator({ route }) {
       />
       <Tab.Screen
         name="Account"
-        component={AccountScreen}
+        component={SafeAccountScreen}
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Account',

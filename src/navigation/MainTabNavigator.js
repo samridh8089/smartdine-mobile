@@ -9,6 +9,14 @@ import KitchenScreen from '../screens/KitchenScreen';
 import ReportsScreen from '../screens/ReportsScreen';
 import AccountScreen from '../screens/AccountScreen';
 import { COLORS, FONTS } from '../lib/theme';
+import { withScreenErrorBoundary } from '../components/ScreenErrorBoundary';
+
+const SafeDashboardScreen = withScreenErrorBoundary(DashboardScreen, 'OwnerOverview');
+const SafeOrdersScreen = withScreenErrorBoundary(OrdersScreen, 'OwnerOrders');
+const SafeWaiterPunchScreen = withScreenErrorBoundary(WaiterPunchScreen, 'OwnerPunch');
+const SafeKitchenScreen = withScreenErrorBoundary(KitchenScreen, 'OwnerKitchen');
+const SafeReportsScreen = withScreenErrorBoundary(ReportsScreen, 'OwnerReports');
+const SafeAccountScreen = withScreenErrorBoundary(AccountScreen, 'OwnerAccount');
 
 const Tab = createBottomTabNavigator();
 
@@ -144,37 +152,37 @@ export default function MainTabNavigator({ route }) {
     >
       <Tab.Screen
         name="Overview"
-        component={DashboardScreen}
+        component={SafeDashboardScreen}
         initialParams={{ profile }}
         options={{ tabBarLabel: 'Overview' }}
       />
       <Tab.Screen
         name="Orders"
-        component={OrdersScreen}
+        component={SafeOrdersScreen}
         initialParams={{ profile }}
         options={{ tabBarLabel: 'Orders' }}
       />
       <Tab.Screen
         name="Punch"
-        component={WaiterPunchScreen}
+        component={SafeWaiterPunchScreen}
         initialParams={{ profile }}
         options={{ tabBarLabel: 'Punch Order' }}
       />
       <Tab.Screen
         name="Kitchen"
-        component={KitchenScreen}
+        component={SafeKitchenScreen}
         initialParams={{ profile }}
         options={{ tabBarLabel: 'Kitchen' }}
       />
       <Tab.Screen
         name="Reports"
-        component={ReportsScreen}
+        component={SafeReportsScreen}
         initialParams={{ profile }}
         options={{ tabBarLabel: 'Reports' }}
       />
       <Tab.Screen
         name="Account"
-        component={AccountScreen}
+        component={SafeAccountScreen}
         initialParams={{ profile }}
         options={{ tabBarLabel: 'Account' }}
       />

@@ -12,6 +12,15 @@ import WaiterCallsScreen from '../screens/WaiterCallsScreen';
 import TableAssignmentScreen from '../screens/TableAssignmentScreen';
 import InventoryMobileScreen from '../screens/InventoryMobileScreen';
 import AccountScreen from '../screens/AccountScreen';
+import { withScreenErrorBoundary } from '../components/ScreenErrorBoundary';
+
+const SafeKitchenScreen = withScreenErrorBoundary(KitchenScreen, 'SupervisorKDS');
+const SafeMenuMobileScreen = withScreenErrorBoundary(MenuMobileScreen, 'SupervisorMenu');
+const SafeWaiterOrdersScreen = withScreenErrorBoundary(WaiterOrdersScreen, 'SupervisorOrders');
+const SafeWaiterCallsScreen = withScreenErrorBoundary(WaiterCallsScreen, 'SupervisorCalls');
+const SafeTableAssignmentScreen = withScreenErrorBoundary(TableAssignmentScreen, 'SupervisorTableAssignment');
+const SafeInventoryMobileScreen = withScreenErrorBoundary(InventoryMobileScreen, 'SupervisorInventory');
+const SafeAccountScreen = withScreenErrorBoundary(AccountScreen, 'SupervisorAccount');
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -20,8 +29,8 @@ function WaiterSupervisorStack({ route }) {
   const profile = route?.params?.profile;
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="WaiterCallsMain" component={WaiterCallsScreen} initialParams={{ profile }} />
-      <Stack.Screen name="TableAssignment" component={TableAssignmentScreen} initialParams={{ profile }} />
+      <Stack.Screen name="WaiterCallsMain" component={SafeWaiterCallsScreen} initialParams={{ profile }} />
+      <Stack.Screen name="TableAssignment" component={SafeTableAssignmentScreen} initialParams={{ profile }} />
     </Stack.Navigator>
   );
 }
@@ -53,7 +62,7 @@ export default function SupervisorTabNavigator({ route }) {
       >
         <Tab.Screen
           name="SupervisorKDS"
-          component={KitchenScreen}
+          component={SafeKitchenScreen}
           initialParams={{ profile }}
           options={{
             tabBarLabel: 'Kitchen KDS',
@@ -64,7 +73,7 @@ export default function SupervisorTabNavigator({ route }) {
         />
         <Tab.Screen
           name="SupervisorMenu"
-          component={MenuMobileScreen}
+          component={SafeMenuMobileScreen}
           initialParams={{ profile }}
           options={{
             tabBarLabel: 'Menu',
@@ -75,7 +84,7 @@ export default function SupervisorTabNavigator({ route }) {
         />
         <Tab.Screen
           name="SupervisorInventory"
-          component={InventoryMobileScreen}
+          component={SafeInventoryMobileScreen}
           initialParams={{ profile }}
           options={{
             tabBarLabel: 'Inventory',
@@ -86,7 +95,7 @@ export default function SupervisorTabNavigator({ route }) {
         />
         <Tab.Screen
           name="SupervisorAccount"
-          component={AccountScreen}
+          component={SafeAccountScreen}
           initialParams={{ profile }}
           options={{
             tabBarLabel: 'Account',
@@ -132,7 +141,7 @@ export default function SupervisorTabNavigator({ route }) {
       />
       <Tab.Screen
         name="SupervisorOrders"
-        component={WaiterOrdersScreen}
+        component={SafeWaiterOrdersScreen}
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Live Orders',
@@ -143,7 +152,7 @@ export default function SupervisorTabNavigator({ route }) {
       />
       <Tab.Screen
         name="SupervisorAssignments"
-        component={TableAssignmentScreen}
+        component={SafeTableAssignmentScreen}
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Table Roster',
@@ -154,7 +163,7 @@ export default function SupervisorTabNavigator({ route }) {
       />
       <Tab.Screen
         name="SupervisorAccount"
-        component={AccountScreen}
+        component={SafeAccountScreen}
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Account',

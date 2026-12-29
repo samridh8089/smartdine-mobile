@@ -66,6 +66,10 @@ export function reportMobileErrorToSentry(context, error, extra = {}) {
         environment: sentryEnv,
         logger: context,
         message: safeMsg,
+        tags: {
+          boundary: 'mobile_screen',
+          screen: String(context || 'unknown'),
+        },
         extra,
         timestamp: Math.floor(Date.now() / 1000),
       }),

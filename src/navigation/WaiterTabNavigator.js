@@ -9,6 +9,13 @@ import WaiterPunchScreen from '../screens/WaiterPunchScreen';
 import AttendanceMobileScreen from '../screens/AttendanceMobileScreen';
 import AccountScreen from '../screens/AccountScreen';
 import { COLORS, FONTS } from '../lib/theme';
+import { withScreenErrorBoundary } from '../components/ScreenErrorBoundary';
+
+const SafeWaiterOrdersScreen = withScreenErrorBoundary(WaiterOrdersScreen, 'WaiterDelivery');
+const SafeWaiterCallsScreen = withScreenErrorBoundary(WaiterCallsScreen, 'WaiterCalls');
+const SafeWaiterPunchScreen = withScreenErrorBoundary(WaiterPunchScreen, 'WaiterPunch');
+const SafeAttendanceMobileScreen = withScreenErrorBoundary(AttendanceMobileScreen, 'WaiterAttendance');
+const SafeAccountScreen = withScreenErrorBoundary(AccountScreen, 'WaiterAccount');
 
 const Tab = createBottomTabNavigator();
 
@@ -40,7 +47,7 @@ export default function WaiterTabNavigator({ route }) {
     >
       <Tab.Screen
         name="Delivery"
-        component={WaiterOrdersScreen}
+        component={SafeWaiterOrdersScreen}
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Delivery',
@@ -51,7 +58,7 @@ export default function WaiterTabNavigator({ route }) {
       />
       <Tab.Screen
         name="Calls"
-        component={WaiterCallsScreen}
+        component={SafeWaiterCallsScreen}
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Calls',
@@ -62,7 +69,7 @@ export default function WaiterTabNavigator({ route }) {
       />
       <Tab.Screen
         name="Punch"
-        component={WaiterPunchScreen}
+        component={SafeWaiterPunchScreen}
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Punch Order',
@@ -73,7 +80,7 @@ export default function WaiterTabNavigator({ route }) {
       />
       <Tab.Screen
         name="Attendance"
-        component={AttendanceMobileScreen}
+        component={SafeAttendanceMobileScreen}
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Attendance',
@@ -84,7 +91,7 @@ export default function WaiterTabNavigator({ route }) {
       />
       <Tab.Screen
         name="Account"
-        component={AccountScreen}
+        component={SafeAccountScreen}
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Account',
