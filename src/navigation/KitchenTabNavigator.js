@@ -2,7 +2,7 @@ import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import KitchenScreen from '../screens/KitchenScreen';
 import MenuMobileScreen from '../screens/MenuMobileScreen';
 import InventoryMobileScreen from '../screens/InventoryMobileScreen';
@@ -52,7 +52,7 @@ export default function KitchenTabNavigator({ route }) {
         options={{
           tabBarLabel: 'Kitchen',
           tabBarIcon: ({ color, size }) => (
-            <MaterialCommunityIcons name="chef-hat" size={size} color={color} />
+            <Ionicons name="flame-outline" size={size} color={color} />
           ),
         }}
       />
@@ -63,7 +63,7 @@ export default function KitchenTabNavigator({ route }) {
         options={{
           tabBarLabel: 'Smart Menu',
           tabBarIcon: ({ color, size }) => (
-            <MaterialCommunityIcons name="book-open-page-variant-outline" size={size} color={color} />
+            <Ionicons name="book-outline" size={size} color={color} />
           ),
         }}
       />
@@ -74,7 +74,7 @@ export default function KitchenTabNavigator({ route }) {
         options={{
           tabBarLabel: 'Stock',
           tabBarIcon: ({ color, size }) => (
-            <MaterialCommunityIcons name="package-variant-closed" size={size} color={color} />
+            <Ionicons name="cube-outline" size={size} color={color} />
           ),
         }}
       />

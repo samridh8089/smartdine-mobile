@@ -10,6 +10,8 @@ import {
   Alert,
   Linking,
   StyleSheet,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { fetchWithAuth } from '../lib/apiClient';
@@ -333,7 +335,10 @@ export default function PurchaseErpModal({
 
   return (
     <Modal visible={Boolean(visible)} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.overlay}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.overlay}
+      >
         <View style={styles.sheet}>
           <View style={styles.header}>
             <View>
@@ -362,7 +367,7 @@ export default function PurchaseErpModal({
             ))}
           </View>
 
-          <ScrollView style={styles.body} showsVerticalScrollIndicator={false}>
+          <ScrollView style={styles.body} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             {!!errorMsg && (
               <View style={styles.errBox}>
                 <Text style={styles.errTxt}>{errorMsg}</Text>
@@ -696,7 +701,7 @@ export default function PurchaseErpModal({
             )}
           </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

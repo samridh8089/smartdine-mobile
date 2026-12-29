@@ -7,7 +7,7 @@ import {
   Modal, TextInput, KeyboardAvoidingView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons, MaterialIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../lib/supabase';
@@ -542,6 +542,7 @@ export default function WaiterOrdersScreen({ route }) {
           data={filteredOrders}
           keyExtractor={item => item.id}
           contentContainerStyle={styles.listContent}
+          keyboardShouldPersistTaps="handled"
           initialNumToRender={8}
           maxToRenderPerBatch={10}
           windowSize={5}
@@ -552,7 +553,7 @@ export default function WaiterOrdersScreen({ route }) {
           renderItem={renderOrderItem}
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
-              <MaterialIcons name="delivery-dining" size={48} color="#cbd5e1" style={{ marginBottom: 12 }} />
+              <Ionicons name="bicycle-outline" size={48} color="#cbd5e1" style={{ marginBottom: 12 }} />
               <Text style={styles.emptyText}>{t('allClear')}</Text>
             </View>
           }
@@ -647,7 +648,7 @@ export default function WaiterOrdersScreen({ route }) {
               Move order from {selectedOrderForAction?.table_name} to:
             </Text>
 
-            <ScrollView style={{ maxHeight: 300 }} showsVerticalScrollIndicator={false}>
+            <ScrollView style={{ maxHeight: 300 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               {allTables
                 .filter(t => t.id !== selectedOrderForAction?.table_id)
                 .map(tbl => (
@@ -694,7 +695,7 @@ export default function WaiterOrdersScreen({ route }) {
         onRequestClose={() => setGuestModalVisible(false)}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.modalOverlay}
         >
           <View style={styles.actionModalCard}>

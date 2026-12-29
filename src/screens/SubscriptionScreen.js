@@ -4,7 +4,7 @@ import {
   ActivityIndicator, Alert, RefreshControl, Linking
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons, MaterialCommunityIcons, Feather, FontAwesome5 } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
 import { COLORS, FONTS, formatCurrency } from '../lib/theme';
 import { createRazorpayOrder } from '../lib/razorpayService';
@@ -399,7 +399,7 @@ export default function SubscriptionScreen({ route, navigation }) {
                       <ActivityIndicator size="small" color="#ffffff" />
                     ) : (
                       <>
-                        <FontAwesome5 name="shield-alt" size={14} color="#ffffff" style={{ marginRight: 8 }} />
+                        <Ionicons name="shield-checkmark-outline" size={14} color="#ffffff" style={{ marginRight: 8 }} />
                         <Text style={styles.buyBtnText}>
                           {buttonText}
                         </Text>

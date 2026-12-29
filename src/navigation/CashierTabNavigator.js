@@ -1,6 +1,6 @@
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Ionicons, MaterialIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import CashierScreen from '../screens/CashierScreen';
 import WaiterPunchScreen from '../screens/WaiterPunchScreen';
 import AccountScreen from '../screens/AccountScreen';
@@ -41,7 +41,7 @@ export default function CashierTabNavigator({ route }) {
         options={{
           tabBarLabel: 'Orders & Pay',
           tabBarIcon: ({ focused, color }) => (
-            <MaterialIcons name="point-of-sale" size={24} color={color} />
+            <Ionicons name={focused ? 'cash' : 'cash-outline'} size={24} color={color} />
           ),
         }}
       />

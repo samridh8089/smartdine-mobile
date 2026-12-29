@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import DashboardScreen from '../screens/DashboardScreen';
 import OrdersScreen from '../screens/OrdersScreen';
 import WaiterPunchScreen from '../screens/WaiterPunchScreen';
@@ -30,7 +30,7 @@ function TabIcon({ routeName, focused, color }) {
     case 'Punch':
       return <Ionicons name={focused ? 'add-circle' : 'add-circle-outline'} size={size + 2} color={color} />;
     case 'Kitchen':
-      return <MaterialCommunityIcons name={focused ? 'chef-hat' : 'chef-hat'} size={size} color={color} />;
+      return <Ionicons name={focused ? 'flame' : 'flame-outline'} size={size} color={color} />;
     case 'Reports':
       return <Ionicons name={focused ? 'stats-chart' : 'stats-chart-outline'} size={size} color={color} />;
     case 'Account':

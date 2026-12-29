@@ -4,7 +4,7 @@ import {
   ActivityIndicator, RefreshControl
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
 import { COLORS } from '../lib/theme';
 
@@ -81,8 +81,8 @@ export default function PaymentHistoryScreen({ route, navigation }) {
       <View style={styles.card}>
         <View style={styles.cardTop}>
           <View style={styles.iconCircle}>
-            <MaterialCommunityIcons
-              name={isSuccess ? 'check-decagram' : 'alert-circle'}
+            <Ionicons
+              name={isSuccess ? 'checkmark-circle' : 'alert-circle'}
               size={20}
               color={isSuccess ? '#059669' : '#dc2626'}
             />
@@ -131,7 +131,7 @@ export default function PaymentHistoryScreen({ route, navigation }) {
         </View>
       ) : payments.length === 0 ? (
         <View style={styles.centerBox}>
-          <MaterialCommunityIcons name="receipt" size={48} color="#94a3b8" />
+          <Ionicons name="receipt-outline" size={48} color="#94a3b8" />
           <Text style={styles.emptyTitle}>Payments appear here</Text>
         </View>
       ) : (

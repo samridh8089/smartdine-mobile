@@ -4,7 +4,7 @@ import { AppState, View, Text, TextInput, TouchableOpacity, StyleSheet, Activity
 import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import * as Updates from 'expo-updates';
 import * as Notifications from 'expo-notifications';
 

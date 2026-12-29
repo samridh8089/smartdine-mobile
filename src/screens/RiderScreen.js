@@ -18,7 +18,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../lib/supabase';
 import { fetchWithAuth } from '../lib/apiClient';
@@ -751,7 +751,7 @@ export default function RiderScreen({ navigation, route }) {
         ? {
             nextStatus: 'picked_up',
             label: 'Pick Up Food',
-            icon: <MaterialCommunityIcons name="package-variant-closed" size={16} color="#ffffff" style={{ marginRight: 6 }} />,
+            icon: <Ionicons name="cube-outline" size={16} color="#ffffff" style={{ marginRight: 6 }} />,
           }
         : dispatchStatus === 'picked_up'
         ? {
@@ -1082,7 +1082,7 @@ export default function RiderScreen({ navigation, route }) {
           }
           ListEmptyComponent={
             <View style={styles.emptyBox}>
-              <MaterialCommunityIcons name="package-variant" size={40} color="#cbd5e1" style={{ marginBottom: 8 }} />
+              <Ionicons name="cube-outline" size={40} color="#cbd5e1" style={{ marginBottom: 8 }} />
               <Text style={styles.emptyTitle}>
                 {tab === 'active' ? t('allCaughtUp') : t('deliveredOrdersHere')}
               </Text>

@@ -2,7 +2,7 @@ import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { View, Text, Platform } from 'react-native';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../lib/theme';
 
 import DashboardScreen from '../screens/DashboardScreen';
@@ -100,7 +100,7 @@ export default function ManagerTabNavigator({ route }) {
         options={{
           tabBarLabel: 'Kitchen KDS',
           tabBarIcon: ({ color, size }) => (
-            <MaterialCommunityIcons name="chef-hat" size={size} color={color} />
+            <Ionicons name="flame-outline" size={size} color={color} />
           ),
         }}
       />

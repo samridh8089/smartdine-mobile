@@ -291,6 +291,7 @@ export default function DirectCustomerScreen({ route }) {
       ) : (
         <ScrollView
           contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled"
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={[COLORS.primary]} />}
         >
           {/* KPIs */}
@@ -475,7 +476,7 @@ const styles = StyleSheet.create({
   },
   kpiLbl: { fontSize: 11, fontWeight: '700', color: '#64748b' },
   kpiLblGreen: { fontSize: 11, fontWeight: '700', color: '#047857' },
-  kpiVal: { fontSize: 20, fontWeight: '900', color: '#0f172a', marginTop: 4 },
+  kpiVal: { fontSize: 20, fontWeight: '900', color: '#0f172a', marginTop: 4, fontVariant: ['tabular-nums'] },
   kpiSub: { fontSize: 11, fontWeight: '600', color: '#64748b', marginTop: 2 },
   card: {
     backgroundColor: '#ffffff',

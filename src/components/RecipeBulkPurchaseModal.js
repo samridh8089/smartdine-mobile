@@ -9,7 +9,9 @@ import {
   ScrollView,
   ActivityIndicator,
   Alert,
-  Share
+  Share,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
@@ -608,7 +610,10 @@ export default function RecipeBulkPurchaseModal({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={() => !isSubmitting && !savingList && onClose()}>
-      <View style={styles.overlay}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.overlay}
+      >
         <View style={styles.sheet}>
           <View style={styles.header}>
             <View style={{ flex: 1, paddingRight: 8 }}>
@@ -675,7 +680,7 @@ export default function RecipeBulkPurchaseModal({
 
           {viewMode === 'lists' && (
             <>
-              <ScrollView style={styles.bodyScroll} showsVerticalScrollIndicator={false}>
+              <ScrollView style={styles.bodyScroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
                 {loadingLists ? (
                   <View style={styles.emptyBox}>
                     <ActivityIndicator color="#059669" />
@@ -820,7 +825,7 @@ export default function RecipeBulkPurchaseModal({
                 </TouchableOpacity>
               </View>
 
-              <ScrollView style={styles.bodyScroll} showsVerticalScrollIndicator={false}>
+              <ScrollView style={styles.bodyScroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
                 {filteredRecipes.length === 0 ? (
                   <View style={styles.emptyBox}>
                     <Text style={styles.emptyTitle}>Create recipes first</Text>
@@ -980,7 +985,7 @@ export default function RecipeBulkPurchaseModal({
                 </View>
               )}
 
-              <ScrollView style={styles.bodyScroll} showsVerticalScrollIndicator={false}>
+              <ScrollView style={styles.bodyScroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
                 <TextInput
                   style={[styles.metaInput, { marginBottom: 6 }]}
                   placeholder="List Name"
@@ -1140,7 +1145,7 @@ export default function RecipeBulkPurchaseModal({
                       <Text style={styles.addExtraBtnText}>Add Extra Market Item</Text>
                     </TouchableOpacity>
                     {showExtraPicker && (
-                      <ScrollView style={[styles.extraPickerBox, { maxHeight: 160 }]} nestedScrollEnabled>
+                      <ScrollView style={[styles.extraPickerBox, { maxHeight: 160 }]} nestedScrollEnabled keyboardShouldPersistTaps="handled">
                         {availableExtraItems.map(it => (
                           <TouchableOpacity key={it.id} style={styles.extraOption} onPress={() => handleAddExtraItem(it)}>
                             <Text style={styles.extraOptionText}>
@@ -1202,7 +1207,7 @@ export default function RecipeBulkPurchaseModal({
             </>
           )}
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

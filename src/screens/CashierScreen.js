@@ -7,7 +7,7 @@ import {
   Modal, ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons, MaterialIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
 import { fetchWithAuth } from '../lib/apiClient';
 import { mobileCache } from '../lib/mobileCache';
@@ -677,7 +677,7 @@ const styles = StyleSheet.create({
   tabText: { fontSize: 12, fontWeight: '600', color: '#64748b' },
   tabTextActive: { color: '#ffffff', fontWeight: '700' },
   listContent: { padding: 16 },
-  orderCard: { backgroundColor: '#ffffff', borderRadius: 14, padding: 16, marginBottom: 12, borderWidth: 1, borderColor: '#f1f5f9', elevation: 2 },
+  orderCard: { backgroundColor: '#ffffff', borderRadius: 14, padding: 16, marginBottom: 12, borderWidth: 1, borderColor: '#e2e8f0', elevation: 1 },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   tableName: { fontSize: 16, fontWeight: '700', color: '#0f172a' },
   statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
@@ -685,7 +685,7 @@ const styles = StyleSheet.create({
   itemsSummary: { fontSize: 13, color: '#475569', marginBottom: 12 },
   cardFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 8, borderTopWidth: 1, borderTopColor: '#f1f5f9' },
   timeAgo: { fontSize: 11, color: '#94a3b8' },
-  totalText: { fontSize: 18, fontWeight: '700', color: COLORS.primary },
+  totalText: { fontSize: 18, fontWeight: '700', color: COLORS.primary, fontVariant: ['tabular-nums'] },
   actionBtn: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 9, flexDirection: 'row', alignItems: 'center' },
   actionBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 12 },
   paidBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#f0fdf4', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },

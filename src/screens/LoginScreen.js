@@ -6,7 +6,7 @@ import {
   Animated, StatusBar, ScrollView, TouchableWithoutFeedback, Keyboard, Alert, Image, Modal, Vibration, Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
 import { COLORS } from '../lib/theme';
 import { registerForPushNotificationsAsync } from '../lib/notifications';
@@ -501,7 +501,7 @@ export default function LoginScreen({ navigation, route }) {
                 }}
                 activeOpacity={0.8}
               >
-                <MaterialCommunityIcons name="store-plus" size={20} color="#059669" style={{ marginRight: 8 }} />
+                <Ionicons name="storefront-outline" size={20} color="#059669" style={{ marginRight: 8 }} />
                 <Text style={styles.signupBtnText}>Create Restaurant Account</Text>
               </TouchableOpacity>
               {/* Dedicated Support Contact Card */}
@@ -538,7 +538,7 @@ export default function LoginScreen({ navigation, route }) {
         animationType="fade"
         onRequestClose={() => setForgotModalVisible(false)}
       >
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 20 }}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 20 }}>
           <View style={{ width: '100%', maxWidth: 360, backgroundColor: '#ffffff', borderRadius: 20, padding: 24, elevation: 6 }}>
             <Text style={{ fontSize: 18, fontWeight: '700', color: '#0f172a', marginBottom: 8 }}>Reset Password</Text>
             <Text style={{ fontSize: 13, color: '#64748b', marginBottom: 16 }}>
@@ -576,7 +576,7 @@ export default function LoginScreen({ navigation, route }) {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );

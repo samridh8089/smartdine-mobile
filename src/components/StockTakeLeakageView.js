@@ -180,6 +180,7 @@ export default function StockTakeLeakageView({ restaurantId, onCommitted }) {
 
       <FlatList
         data={visibleRows}
+        keyboardShouldPersistTaps="handled"
         keyExtractor={(item) => item.inventoryItemId}
         contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 30, gap: 8 }}
         renderItem={({ item }) => {

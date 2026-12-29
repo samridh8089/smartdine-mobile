@@ -14,7 +14,7 @@ import {
   Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../lib/supabase';
 import BambooPandaHeader, { PandaPointingPaw } from '../components/BambooPandaHeader';
@@ -165,7 +165,7 @@ export default function RiderLoginScreen({ navigation }) {
       <View style={styles.splashContainer}>
         <StatusBar barStyle="light-content" backgroundColor="#047857" />
         <View style={styles.splashIconBox}>
-          <MaterialCommunityIcons name="motorbike" size={48} color="#ffffff" />
+          <Ionicons name="bicycle" size={48} color="#ffffff" />
         </View>
         <Text style={styles.splashTitle}>CleverOps Rider</Text>
         <Text style={styles.splashSubtitle}>Delivery Partner Portal</Text>

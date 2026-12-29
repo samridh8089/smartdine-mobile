@@ -3,6 +3,7 @@ import { useUiLanguage } from '../lib/uiCopy';
 import {
   View, Text, StyleSheet, ScrollView, RefreshControl,
   ActivityIndicator, TouchableOpacity, TextInput, Modal, Linking, Alert,
+  KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -1103,7 +1104,8 @@ export default function ReportsScreen({ route }) {
       )}
 
       <Modal visible={showCustomModal} transparent animationType="fade" onRequestClose={() => setShowCustomModal(false)}>
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
+          <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Select Custom Date Range</Text>
@@ -1164,7 +1166,8 @@ export default function ReportsScreen({ route }) {
               <Text style={styles.modalSubmitBtnText}>Apply Date Range</Text>
             </TouchableOpacity>
           </View>
-        </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
 
       <Modal visible={showTaxPackModal} transparent animationType="fade" onRequestClose={() => setShowTaxPackModal(false)}>
@@ -1223,7 +1226,7 @@ const styles = StyleSheet.create({
   offlineBannerText: { color: '#ffffff', fontWeight: '600', fontSize: 12 },
   scrollContent: { padding: 16, paddingBottom: 60 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  card: { backgroundColor: '#ffffff', borderRadius: 14, padding: 16, marginBottom: 16, borderWidth: 1, borderColor: '#f1f5f9', elevation: 2 },
+  card: { backgroundColor: '#ffffff', borderRadius: 14, padding: 16, marginBottom: 16, borderWidth: 1, borderColor: '#e2e8f0', elevation: 1 },
   cardHeaderRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
   cardHeaderTitle: { fontSize: 15, fontWeight: '700', color: '#0f172a' },
   totalRevText: { fontSize: 26, fontWeight: '800', color: COLORS.primary },
@@ -1235,7 +1238,7 @@ const styles = StyleSheet.create({
   barLabel: { fontSize: 10, color: '#94a3b8', marginTop: 6 },
   sectionTitle: { fontSize: 15, fontWeight: '700', color: '#0f172a', marginBottom: 10, marginTop: 4 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 16 },
-  metricTile: { flex: 1, minWidth: '45%', backgroundColor: '#ffffff', padding: 14, borderRadius: 14, borderWidth: 1, borderColor: '#f1f5f9' },
+  metricTile: { flex: 1, minWidth: '45%', backgroundColor: '#ffffff', padding: 14, borderRadius: 14, borderWidth: 1, borderColor: '#e2e8f0' },
   metricTileValue: { fontSize: 18, fontWeight: '800', color: '#0f172a' },
   metricTileLabel: { fontSize: 11, color: '#64748b', marginTop: 2, fontWeight: '600' },
   splitRow: { flexDirection: 'row', alignItems: 'center' },
@@ -1261,11 +1264,9 @@ const styles = StyleSheet.create({
   },
   paymentMethodPill: {
     flex: 1,
-    backgroundColor: '#f8fafc',
+    backgroundColor: '#f1f5f9',
     borderRadius: 10,
     padding: 12,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
     alignItems: 'center',
   },
   paymentMethodLabel: {
@@ -1332,7 +1333,7 @@ const styles = StyleSheet.create({
   quickPresetText: { fontSize: 12, fontWeight: '600', color: '#475569' },
   modalSubmitBtn: { backgroundColor: COLORS.primary, paddingVertical: 12, borderRadius: 10, alignItems: 'center', marginTop: 14 },
   modalSubmitBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 13 },
-  sectionTogglePill: { flexDirection: 'row', backgroundColor: '#f1f5f9', borderRadius: 10, padding: 3, borderWidth: 1, borderColor: '#e2e8f0' },
+  sectionTogglePill: { flexDirection: 'row', backgroundColor: '#f1f5f9', borderRadius: 10, padding: 3 },
   sectionToggleBtn: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 },
   sectionToggleBtnActive: { backgroundColor: '#ffffff', elevation: 1 },
   sectionToggleText: { fontSize: 11, fontWeight: '700', color: '#64748b' },

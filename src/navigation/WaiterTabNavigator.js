@@ -2,7 +2,7 @@ import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons, MaterialIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import WaiterOrdersScreen from '../screens/WaiterOrdersScreen';
 import WaiterCallsScreen from '../screens/WaiterCallsScreen';
 import WaiterPunchScreen from '../screens/WaiterPunchScreen';
@@ -52,7 +52,7 @@ export default function WaiterTabNavigator({ route }) {
         options={{
           tabBarLabel: 'Delivery',
           tabBarIcon: ({ color, size }) => (
-            <MaterialIcons name="delivery-dining" size={24} color={color} />
+            <Ionicons name="bicycle-outline" size={24} color={color} />
           ),
         }}
       />

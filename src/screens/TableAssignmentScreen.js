@@ -4,7 +4,7 @@ import {
   ActivityIndicator, Alert, Modal, ScrollView, RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
 import { fetchWithAuth } from '../lib/apiClient';
 import { COLORS } from '../lib/theme';
@@ -238,8 +238,8 @@ export default function TableAssignmentScreen({ route, navigation }) {
         <View style={styles.rosterCardHeader}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <View style={[styles.tableIconBg, { backgroundColor: isOcc ? '#fee2e2' : '#f0fdf4' }]}>
-              <MaterialCommunityIcons
-                name="table-chair"
+              <Ionicons
+                name="grid-outline"
                 size={22}
                 color={isOcc ? '#dc2626' : COLORS.primary}
               />
@@ -351,7 +351,7 @@ export default function TableAssignmentScreen({ route, navigation }) {
       <View style={styles.waiterCard}>
         <View style={styles.cardHeader}>
           <View style={styles.waiterAvatar}>
-            <MaterialCommunityIcons name="account-tie" size={24} color={COLORS.primary} />
+            <Ionicons name="person-outline" size={24} color={COLORS.primary} />
           </View>
           <View style={{ flex: 1, marginLeft: 12 }}>
             <Text style={styles.waiterName}>{waiter.full_name || 'Staff'}</Text>
@@ -430,8 +430,8 @@ export default function TableAssignmentScreen({ route, navigation }) {
           onPress={() => setActiveTab('roster')}
           activeOpacity={0.8}
         >
-          <MaterialCommunityIcons
-            name="table-chair"
+          <Ionicons
+            name="grid-outline"
             size={18}
             color={activeTab === 'roster' ? '#ffffff' : '#64748b'}
             style={{ marginRight: 6 }}
@@ -472,7 +472,7 @@ export default function TableAssignmentScreen({ route, navigation }) {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadData(); }} />}
           ListEmptyComponent={
             <View style={styles.centerBox}>
-              <MaterialCommunityIcons name="table-chair" size={48} color="#94a3b8" />
+              <Ionicons name="grid-outline" size={48} color="#94a3b8" />
               <Text style={styles.emptyTitle}>Add tables first</Text>
             </View>
           }
@@ -486,7 +486,7 @@ export default function TableAssignmentScreen({ route, navigation }) {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadData(); }} />}
           ListEmptyComponent={
             <View style={styles.centerBox}>
-              <MaterialCommunityIcons name="account-group-outline" size={48} color="#94a3b8" />
+              <Ionicons name="people-outline" size={48} color="#94a3b8" />
               <Text style={styles.emptyTitle}>Add waiters first</Text>
             </View>
           }
@@ -525,8 +525,8 @@ export default function TableAssignmentScreen({ route, navigation }) {
                     onPress={() => toggleTableSelection(tbl.id)}
                     activeOpacity={0.7}
                   >
-                    <MaterialCommunityIcons
-                      name="table-chair"
+                    <Ionicons
+                      name="grid-outline"
                       size={20}
                       color={isSelected ? '#ffffff' : '#64748b'}
                     />

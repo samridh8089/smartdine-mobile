@@ -31,6 +31,19 @@ const CANCEL_REASONS = [
 ];
 
 const PENDING_QUEUE_STORAGE_KEY = '@smartdine_kitchen_pending_actions';
+const KDS_NEW_VISIBLE_LIMIT = 5;
+
+function sortMobileKdsBatches(a, b) {
+  const aUrg = a?.orders?.is_urgent ? 1 : 0;
+  const bUrg = b?.orders?.is_urgent ? 1 : 0;
+  if (aUrg !== bUrg) return bUrg - aUrg;
+  if (aUrg && bUrg) {
+    const aUrgTime = new Date(a.orders?.urgent_at || a.created_at).getTime();
+    const bUrgTime = new Date(b.orders?.urgent_at || b.created_at).getTime();
+    if (aUrgTime !== bUrgTime) return aUrgTime - bUrgTime;
+  }
+  return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+}
 
 export default function KitchenScreen({ route }) {
   const { t } = useUiLanguage();
@@ -41,6 +54,7 @@ export default function KitchenScreen({ route }) {
   );
   const cachedKitchen = restaurantId ? mobileCache.get(`kitchen_${restaurantId}`) : null;
   const [activeTab, setActiveTab] = useState('new'); // 'new' | 'preparing' | 'ready'
+  const [showAllNewQueue, setShowAllNewQueue] = useState(false);
   const [newOrders, setNewOrders] = useState(() => cachedKitchen?.newOrders || []);
   const [preparingOrders, setPreparingOrders] = useState(() => cachedKitchen?.preparingOrders || []);
   const [readyOrders, setReadyOrders] = useState(() => cachedKitchen?.readyOrders || []);
@@ -68,6 +82,7 @@ export default function KitchenScreen({ route }) {
   const activeBatchOrderIdsRef = useRef(new Set());
   const inFlightBatchIdsRef = useRef(new Set());
   const loadSeqRef = useRef(0);
+  const urgentColsSupportedRef = useRef(true);
 
   // ─── 3. useCallback Declarations ──────────────────────────────────────
   useEffect(() => {
@@ -96,13 +111,27 @@ export default function KitchenScreen({ route }) {
     const reqSeq = ++loadSeqRef.current;
     try {
       // order_batches does NOT have restaurant_id — filter via orders join & include order_items
-      const { data, error } = await supabase
+      const baseSelect = 'id, order_id, batch_number, status, special_instructions, created_at, accepted_at, preparing_at, ready_at, served_at, accepted_by, preparing_by, ready_by, served_by, order_items(id, menu_item_name, price, quantity, notes), orders!inner(id, table_name, order_type, payment_status, restaurant_id, status, special_instructions)';
+      const urgentSelect = 'id, order_id, batch_number, status, special_instructions, created_at, accepted_at, preparing_at, ready_at, served_at, accepted_by, preparing_by, ready_by, served_by, order_items(id, menu_item_name, price, quantity, notes), orders!inner(id, table_name, order_type, payment_status, restaurant_id, status, special_instructions, is_urgent, urgent_at, urgent_by)';
+
+      let { data, error } = await supabase
         .from('order_batches')
-        .select('id, order_id, batch_number, status, special_instructions, created_at, accepted_at, preparing_at, ready_at, served_at, accepted_by, preparing_by, ready_by, served_by, order_items(id, menu_item_name, price, quantity, notes), orders!inner(id, table_name, order_type, payment_status, restaurant_id, status, special_instructions)')
+        .select(urgentColsSupportedRef.current ? urgentSelect : baseSelect)
         .eq('orders.restaurant_id', restaurantId)
         .not('status', 'in', '(served,completed,cancelled)')
         .order('created_at', { ascending: true })
         .limit(200);
+
+      if (error && urgentColsSupportedRef.current && (error.code === '42703' || /is_urgent|urgent_at|urgent_by/i.test(String(error.message || '')))) {
+        urgentColsSupportedRef.current = false;
+        ({ data, error } = await supabase
+          .from('order_batches')
+          .select(baseSelect)
+          .eq('orders.restaurant_id', restaurantId)
+          .not('status', 'in', '(served,completed,cancelled)')
+          .order('created_at', { ascending: true })
+          .limit(200));
+      }
 
       if (reqSeq !== loadSeqRef.current) {
         return;
@@ -162,9 +191,9 @@ export default function KitchenScreen({ route }) {
         .filter(Boolean)
         .filter(b => !['served', 'completed', 'cancelled'].includes(b.status));
 
-      const newB = batches.filter(b => b.status === 'new' || b.status === 'pending');
-      const prepB = batches.filter(b => ['accepted', 'preparing'].includes(b.status));
-      const readyB = batches.filter(b => b.status === 'ready');
+      const newB = batches.filter(b => b.status === 'new' || b.status === 'pending').sort(sortMobileKdsBatches);
+      const prepB = batches.filter(b => ['accepted', 'preparing'].includes(b.status)).sort(sortMobileKdsBatches);
+      const readyB = batches.filter(b => b.status === 'ready').sort(sortMobileKdsBatches);
 
       setNewOrders(newB);
       setPreparingOrders(prepB);
@@ -623,8 +652,15 @@ export default function KitchenScreen({ route }) {
     })();
   };
 
+  const urgentNewOrders = newOrders.filter(b => Boolean(b?.orders?.is_urgent));
+  const normalNewOrders = newOrders.filter(b => !b?.orders?.is_urgent);
+  const visibleNewOrders = showAllNewQueue
+    ? newOrders
+    : [...urgentNewOrders, ...normalNewOrders.slice(0, KDS_NEW_VISIBLE_LIMIT)];
+  const queuedNewCount = Math.max(0, newOrders.length - visibleNewOrders.length);
+
   const activeBatches =
-    activeTab === 'new' ? newOrders :
+    activeTab === 'new' ? visibleNewOrders :
     activeTab === 'preparing' ? preparingOrders : readyOrders;
 
   const totalActive = newOrders.length + preparingOrders.length + readyOrders.length;
@@ -638,7 +674,15 @@ export default function KitchenScreen({ route }) {
       : (Array.isArray(batch.items) ? batch.items : []);
 
     return (
-      <View style={styles.batchCard}>
+      <View style={[styles.batchCard, order.is_urgent && styles.urgentBatchCard]}>
+        {order.is_urgent ? (
+          <View style={styles.urgentBadge}>
+            <Ionicons name="flame" size={12} color="#ffffff" style={{ marginRight: 4 }} />
+            <Text style={styles.urgentBadgeText}>
+              URGENT PRIORITY{order.urgent_by ? ` · by ${order.urgent_by}` : ''}
+            </Text>
+          </View>
+        ) : null}
         {/* Card Header */}
         <View style={styles.cardHeader}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -961,6 +1005,24 @@ export default function KitchenScreen({ route }) {
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadOrders(); }} />
           }
+          ListFooterComponent={
+            activeTab === 'new' && (queuedNewCount > 0 || (showAllNewQueue && normalNewOrders.length > KDS_NEW_VISIBLE_LIMIT)) ? (
+              <TouchableOpacity
+                style={styles.queueBannerBtn}
+                onPress={() => setShowAllNewQueue(prev => !prev)}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.queueBannerText}>
+                  {showAllNewQueue
+                    ? `Showing all ${newOrders.length} incoming orders`
+                    : `+${queuedNewCount} more waiting in queue`}
+                </Text>
+                <Text style={styles.queueBannerAction}>
+                  {showAllNewQueue ? `Show Top ${KDS_NEW_VISIBLE_LIMIT}` : 'View Queue'}
+                </Text>
+              </TouchableOpacity>
+            ) : null
+          }
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Ionicons name="flame-outline" size={54} color="#cbd5e1" style={{ marginBottom: 12 }} />
@@ -1096,13 +1158,49 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 16,
     marginBottom: 14,
-    elevation: 2,
+    elevation: 1,
     shadowColor: '#000',
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
     borderWidth: 1,
-    borderColor: '#f1f5f9',
+    borderColor: '#e2e8f0',
   },
+  urgentBatchCard: {
+    borderColor: '#e11d48',
+    borderLeftWidth: 5,
+    backgroundColor: '#fff1f2',
+  },
+  urgentBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    backgroundColor: '#e11d48',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    marginBottom: 8,
+  },
+  urgentBadgeText: {
+    color: '#ffffff',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+  },
+  queueBannerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: '#818cf8',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 18,
+  },
+  queueBannerText: { fontSize: 12, fontWeight: '700', color: '#334155', flex: 1 },
+  queueBannerAction: { fontSize: 12, fontWeight: '800', color: '#4f46e5', marginLeft: 8 },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
   cardTableName: { fontSize: 18, fontWeight: '700', color: '#0f172a' },
   cardHeaderRight: { flexDirection: 'row', alignItems: 'center' },
@@ -1115,9 +1213,9 @@ const styles = StyleSheet.create({
   itemNotes: { fontSize: 12, color: '#f59e0b', fontStyle: 'italic', marginLeft: 6 },
   staffTag: { fontSize: 11, color: '#64748b', fontStyle: 'italic', marginBottom: 12 },
   actionRow: { flexDirection: 'row', alignItems: 'center' },
-  btn: { paddingVertical: 12, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  btn: { paddingVertical: 12, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   btnText: { color: '#ffffff', fontWeight: '700', fontSize: 14 },
-  waitingNotice: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 8, backgroundColor: '#f0fdf4', borderRadius: 10 },
+  waitingNotice: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 8, backgroundColor: '#f0fdf4', borderRadius: 12 },
   waitingText: { color: '#15803d', fontWeight: '700', fontSize: 13 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   emptyContainer: { alignItems: 'center', justifyContent: 'center', paddingVertical: 80 },

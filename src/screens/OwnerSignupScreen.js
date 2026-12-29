@@ -5,7 +5,7 @@ import {
   ScrollView, Alert, Modal, StatusBar, Dimensions, Image, Linking, Keyboard, TouchableWithoutFeedback
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons, MaterialCommunityIcons, Feather, FontAwesome5 } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../lib/supabase';
 import { COLORS } from '../lib/theme';
@@ -15,12 +15,12 @@ import { createRazorpayOrder } from '../lib/razorpayService';
 const { width } = Dimensions.get('window');
 
 const RESTAURANT_TYPES = [
-  { label: 'Restaurant', icon: 'silverware-fork-knife' },
-  { label: 'Cafe', icon: 'coffee' },
-  { label: 'Bar & Pub', icon: 'glass-cocktail' },
-  { label: 'Cloud Kitchen', icon: 'chef-hat' },
-  { label: 'Bakery', icon: 'cake' },
-  { label: 'Hotel & Dining', icon: 'domain' },
+  { label: 'Restaurant', icon: 'restaurant-outline' },
+  { label: 'Cafe', icon: 'cafe-outline' },
+  { label: 'Bar & Pub', icon: 'wine-outline' },
+  { label: 'Cloud Kitchen', icon: 'flame-outline' },
+  { label: 'Bakery', icon: 'ice-cream-outline' },
+  { label: 'Hotel & Dining', icon: 'business-outline' },
 ];
 
 const PLANS = {
@@ -699,7 +699,7 @@ export default function OwnerSignupScreen({ navigation }) {
             <View style={styles.formCard}>
               <View style={styles.formHeader}>
                 <View style={styles.iconCircle}>
-                  <Feather name="user-check" size={22} color="#059669" />
+                  <Ionicons name="person-add-outline" size={22} color="#059669" />
                 </View>
                 <View style={{ flex: 1, marginLeft: 12 }}>
                   <Text style={styles.cardTitle}>Owner Details</Text>
@@ -711,7 +711,7 @@ export default function OwnerSignupScreen({ navigation }) {
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>Full Name</Text>
                 <View style={styles.inputWrapper}>
-                  <Feather name="user" size={18} color="#94a3b8" style={styles.inputIcon} />
+                  <Ionicons name="person-outline" size={18} color="#94a3b8" style={styles.inputIcon} />
                   <TextInput
                     style={styles.textInput}
                     placeholder="e.g. Rahul Sharma"
@@ -743,7 +743,7 @@ export default function OwnerSignupScreen({ navigation }) {
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>Email Address (Login Username)</Text>
                 <View style={styles.inputWrapper}>
-                  <Feather name="mail" size={18} color="#94a3b8" style={styles.inputIcon} />
+                  <Ionicons name="mail-outline" size={18} color="#94a3b8" style={styles.inputIcon} />
                   <TextInput
                     style={styles.textInput}
                     placeholder="owner@thefoodyhub.com"
@@ -760,7 +760,7 @@ export default function OwnerSignupScreen({ navigation }) {
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>Password (Min. 6 characters)</Text>
                 <View style={styles.inputWrapper}>
-                  <Feather name="lock" size={18} color="#94a3b8" style={styles.inputIcon} />
+                  <Ionicons name="lock-closed-outline" size={18} color="#94a3b8" style={styles.inputIcon} />
                   <TextInput
                     style={styles.textInput}
                     placeholder="••••••••••••"
@@ -770,7 +770,7 @@ export default function OwnerSignupScreen({ navigation }) {
                     onChangeText={setPassword}
                   />
                   <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeBtn}>
-                    <Feather name={showPassword ? 'eye-off' : 'eye'} size={18} color="#64748b" />
+                    <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={18} color="#64748b" />
                   </TouchableOpacity>
                 </View>
               </View>
@@ -779,7 +779,7 @@ export default function OwnerSignupScreen({ navigation }) {
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>Confirm Password</Text>
                 <View style={styles.inputWrapper}>
-                  <Feather name="shield" size={18} color="#94a3b8" style={styles.inputIcon} />
+                  <Ionicons name="shield-outline" size={18} color="#94a3b8" style={styles.inputIcon} />
                   <TextInput
                     style={styles.textInput}
                     placeholder="••••••••••••"
@@ -789,7 +789,7 @@ export default function OwnerSignupScreen({ navigation }) {
                     onChangeText={setConfirmPassword}
                   />
                   <TouchableOpacity onPress={() => setShowConfirmPassword(!showConfirmPassword)} style={styles.eyeBtn}>
-                    <Feather name={showConfirmPassword ? 'eye-off' : 'eye'} size={18} color="#64748b" />
+                    <Ionicons name={showConfirmPassword ? 'eye-off-outline' : 'eye-outline'} size={18} color="#64748b" />
                   </TouchableOpacity>
                 </View>
               </View>
@@ -890,7 +890,7 @@ export default function OwnerSignupScreen({ navigation }) {
             <View style={styles.formCard}>
               <View style={styles.formHeader}>
                 <View style={[styles.iconCircle, { backgroundColor: '#fdf2f8' }]}>
-                  <MaterialCommunityIcons name="storefront" size={24} color="#db2777" />
+                  <Ionicons name="storefront-outline" size={24} color="#db2777" />
                 </View>
                 <View style={{ flex: 1, marginLeft: 12 }}>
                   <Text style={styles.cardTitle}>Restaurant Setup</Text>
@@ -902,7 +902,7 @@ export default function OwnerSignupScreen({ navigation }) {
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>Restaurant Name</Text>
                 <View style={styles.inputWrapper}>
-                  <MaterialCommunityIcons name="silverware" size={18} color="#94a3b8" style={styles.inputIcon} />
+                  <Ionicons name="restaurant-outline" size={18} color="#94a3b8" style={styles.inputIcon} />
                   <TextInput
                     style={styles.textInput}
                     placeholder="e.g. The Foody Hub"
@@ -940,7 +940,7 @@ export default function OwnerSignupScreen({ navigation }) {
                           setRestaurantType(t.label);
                         }}
                       >
-                        <MaterialCommunityIcons
+                        <Ionicons
                           name={t.icon}
                           size={20}
                           color={isSelected ? '#059669' : '#64748b'}
@@ -958,7 +958,7 @@ export default function OwnerSignupScreen({ navigation }) {
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>City</Text>
                 <View style={styles.inputWrapper}>
-                  <Feather name="map-pin" size={18} color="#94a3b8" style={styles.inputIcon} />
+                  <Ionicons name="location-outline" size={18} color="#94a3b8" style={styles.inputIcon} />
                   <TextInput
                     style={styles.textInput}
                     placeholder="e.g. Mumbai / Delhi / Bengaluru"
@@ -973,7 +973,7 @@ export default function OwnerSignupScreen({ navigation }) {
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>Full Restaurant Address</Text>
                 <View style={styles.inputWrapper}>
-                  <Feather name="home" size={18} color="#94a3b8" style={styles.inputIcon} />
+                  <Ionicons name="home-outline" size={18} color="#94a3b8" style={styles.inputIcon} />
                   <TextInput
                     style={styles.textInput}
                     placeholder="Shop No. 12, Main Road, Market Area"

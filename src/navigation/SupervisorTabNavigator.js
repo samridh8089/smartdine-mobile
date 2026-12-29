@@ -2,7 +2,7 @@ import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { View, Text, Platform } from 'react-native';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../lib/theme';
 
 import KitchenScreen from '../screens/KitchenScreen';
@@ -67,7 +67,7 @@ export default function SupervisorTabNavigator({ route }) {
           options={{
             tabBarLabel: 'Kitchen KDS',
             tabBarIcon: ({ color, size }) => (
-              <MaterialCommunityIcons name="chef-hat" size={size} color={color} />
+              <Ionicons name="flame-outline" size={size} color={color} />
             ),
           }}
         />
@@ -78,7 +78,7 @@ export default function SupervisorTabNavigator({ route }) {
           options={{
             tabBarLabel: 'Menu',
             tabBarIcon: ({ color, size }) => (
-              <MaterialCommunityIcons name="book-open-page-variant-outline" size={size} color={color} />
+              <Ionicons name="book-outline" size={size} color={color} />
             ),
           }}
         />
@@ -89,7 +89,7 @@ export default function SupervisorTabNavigator({ route }) {
           options={{
             tabBarLabel: 'Inventory',
             tabBarIcon: ({ color, size }) => (
-              <MaterialCommunityIcons name="package-variant-closed" size={size} color={color} />
+              <Ionicons name="cube-outline" size={size} color={color} />
             ),
           }}
         />
@@ -157,7 +157,7 @@ export default function SupervisorTabNavigator({ route }) {
         options={{
           tabBarLabel: 'Table Roster',
           tabBarIcon: ({ color, size }) => (
-            <MaterialCommunityIcons name="table-chair" size={size} color={color} />
+            <Ionicons name="grid-outline" size={size} color={color} />
           ),
         }}
       />
