@@ -5,7 +5,7 @@ import {
   RefreshControl, Switch, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
 import { fetchWithAuth } from '../lib/apiClient';
 import { COLORS } from '../lib/theme';
@@ -625,7 +625,7 @@ export default function StaffManagementScreen({ route, navigation }) {
                 style={styles.actionBtnSecondary}
                 onPress={() => navigation.navigate('TableAssignment', { profile })}
               >
-                <MaterialCommunityIcons name="table-chair" size={14} color={COLORS.primary} />
+                <Ionicons name="grid-outline" size={14} color={COLORS.primary} />
                 <Text style={styles.actionBtnSecondaryText}>Tables</Text>
               </TouchableOpacity>
             )}
@@ -739,7 +739,7 @@ export default function StaffManagementScreen({ route, navigation }) {
         </View>
       ) : staff.length === 0 ? (
         <View style={styles.centerBox}>
-          <MaterialCommunityIcons name="account-group" size={48} color="#94a3b8" />
+          <Ionicons name="people-outline" size={48} color="#94a3b8" />
           <Text style={styles.emptyTitle}>Add your first staff</Text>
         </View>
       ) : activeTab === 'attendance' ? (
@@ -747,6 +747,7 @@ export default function StaffManagementScreen({ route, navigation }) {
           data={staff.filter(s => s.role !== 'owner')}
           keyExtractor={item => item.id}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadStaff(); }} />}
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.listContent}
           ListHeaderComponent={() => {
             const teamOnly = staff.filter(s => s.role !== 'owner');
@@ -851,6 +852,7 @@ export default function StaffManagementScreen({ route, navigation }) {
           }}
           contentContainerStyle={styles.listContent}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadStaff(); }} />}
+          keyboardShouldPersistTaps="handled"
         />
       )}
 
@@ -861,7 +863,7 @@ export default function StaffManagementScreen({ route, navigation }) {
         animationType="slide"
         onRequestClose={() => setAddModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Register Staff Login</Text>
@@ -870,7 +872,7 @@ export default function StaffManagementScreen({ route, navigation }) {
               </TouchableOpacity>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 20 }}>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 20 }}>
               <Text style={styles.fieldLabel}>FULL NAME</Text>
               <TextInput
                 style={styles.input}
@@ -941,8 +943,10 @@ export default function StaffManagementScreen({ route, navigation }) {
                 </>
               )}
 
+            </ScrollView>
+            <View style={{ borderTopWidth: 1, borderTopColor: '#e2e8f0', paddingTop: 10 }}>
               <TouchableOpacity
-                style={[styles.submitBtn, creating && { opacity: 0.7 }]}
+                style={[styles.submitBtn, { marginTop: 0 }, creating && { opacity: 0.7 }]}
                 onPress={handleCreateStaff}
                 disabled={creating}
               >
@@ -952,9 +956,9 @@ export default function StaffManagementScreen({ route, navigation }) {
                   <Text style={styles.submitBtnText}>Create Staff Account</Text>
                 )}
               </TouchableOpacity>
-            </ScrollView>
+            </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Reset Password Modal */}
@@ -964,7 +968,7 @@ export default function StaffManagementScreen({ route, navigation }) {
         animationType="fade"
         onRequestClose={() => setResetTarget(null)}
       >
-        <View style={styles.modalOverlayCenter}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlayCenter}>
           <View style={styles.centerModalCard}>
             <Text style={styles.modalTitle}>Reset Password</Text>
             <Text style={styles.modalSub}>{resetTarget?.full_name} ({resetTarget?.email})</Text>
@@ -995,7 +999,7 @@ export default function StaffManagementScreen({ route, navigation }) {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Staff OTP Verification Modal */}

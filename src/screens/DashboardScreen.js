@@ -1134,6 +1134,7 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
             </View>
 
             {quickStockItem && (
+              <>
               <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 450 }} keyboardShouldPersistTaps="handled">
                 <View style={styles.quickStockTargetCard}>
                   <Text style={styles.quickStockTargetName}>{quickStockItem.name}</Text>
@@ -1189,18 +1190,21 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
                   onChangeText={setQuickStockInvoice}
                 />
 
-                <TouchableOpacity
-                  style={[styles.saveStockBtn, savingQuickStock && { opacity: 0.6 }]}
-                  disabled={savingQuickStock}
-                  onPress={handleSaveQuickStock}
-                >
-                  {savingQuickStock ? (
-                    <ActivityIndicator color="#ffffff" size="small" />
-                  ) : (
-                    <Text style={styles.saveStockBtnText}>Save & Update Stock</Text>
-                  )}
-                </TouchableOpacity>
               </ScrollView>
+                <View style={{ borderTopWidth: 1, borderTopColor: '#e2e8f0', paddingTop: 10 }}>
+                  <TouchableOpacity
+                    style={[styles.saveStockBtn, { marginTop: 0 }, savingQuickStock && { opacity: 0.6 }]}
+                    disabled={savingQuickStock}
+                    onPress={handleSaveQuickStock}
+                  >
+                    {savingQuickStock ? (
+                      <ActivityIndicator color="#ffffff" size="small" />
+                    ) : (
+                      <Text style={styles.saveStockBtnText}>Save & Update Stock</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </>
             )}
           </View>
         </KeyboardAvoidingView>
@@ -1651,16 +1655,16 @@ const styles = StyleSheet.create({
   metricCard: {
     width: '48.5%',
     backgroundColor: '#ffffff',
-    borderRadius: 14,
-    padding: 12,
+    borderRadius: 16,
+    padding: 14,
     marginBottom: 10,
-    elevation: 1.5,
+    elevation: 1,
     shadowColor: '#000',
-    shadowOpacity: 0.04,
+    shadowOpacity: 0.03,
     shadowRadius: 4,
     borderWidth: 1,
     borderColor: '#f1f5f9',
-    minHeight: 82,
+    minHeight: 84,
     justifyContent: 'space-between',
   },
   metricHeader: {
@@ -1777,12 +1781,10 @@ const styles = StyleSheet.create({
     color: '#059669',
   },
   quickStockTargetCard: {
-    backgroundColor: '#f8fafc',
-    borderRadius: 10,
+    backgroundColor: '#f1f5f9',
+    borderRadius: 12,
     padding: 12,
     marginBottom: 14,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
   },
   quickStockTargetName: {
     fontSize: 16,
@@ -1849,11 +1851,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     backgroundColor: '#f8fafc',
-    borderRadius: 10,
+    borderRadius: 12,
     padding: 12,
     marginBottom: 8,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
   },
   recipeIngName: {
     fontSize: 13.5,
@@ -2256,10 +2256,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#fef2f2',
     padding: 12,
-    borderRadius: 10,
+    borderRadius: 12,
     marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#fee2e2',
   },
   summaryBarLabel: {
     fontSize: 11,
@@ -2280,11 +2278,9 @@ const styles = StyleSheet.create({
   },
   cancelOrderItem: {
     backgroundColor: '#f8fafc',
-    borderRadius: 10,
+    borderRadius: 12,
     padding: 12,
     marginBottom: 8,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
   },
   cancelOrderTop: {
     flexDirection: 'row',

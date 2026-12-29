@@ -853,6 +853,57 @@ export default function OrdersScreen({ route }) {
     }
   };
 
+  const toggleOrderUrgent = async (order, nextUrgent, alsoAccept = false) => {
+    if (!order?.id || inFlightOrderActionsRef.current.has(`${order.id}:urgent`)) return;
+    inFlightOrderActionsRef.current.add(`${order.id}:urgent`);
+    const prevUrgent = Boolean(order.is_urgent);
+    const prevUrgentAt = order.urgent_at || null;
+    const prevUrgentBy = order.urgent_by || null;
+    const staffName = profile?.full_name || profile?.name || 'Manager';
+    const nowIso = new Date().toISOString();
+
+    const applyLocal = (patch) => {
+      setOrders(prev => prev.map(o => o.id === order.id ? { ...o, ...patch } : o));
+      setSelectedOrder(prev => prev?.id === order.id ? { ...prev, ...patch } : prev);
+    };
+
+    applyLocal({
+      is_urgent: nextUrgent,
+      urgent_at: nextUrgent ? nowIso : null,
+      urgent_by: nextUrgent ? staffName : null,
+      ...(alsoAccept && order.status === 'new' ? { status: 'accepted' } : {}),
+    });
+
+    try {
+      const res = await fetchWithAuth('/api/staff/update-order-status', {
+        method: 'POST',
+        body: JSON.stringify({
+          orderId: order.id,
+          ...(alsoAccept && order.status === 'new' ? { newStatus: 'accepted' } : {}),
+          isUrgent: nextUrgent,
+          staffName,
+          restaurantId,
+        }),
+      });
+      const apiRes = await res.json().catch(() => null);
+      if (!res.ok || !apiRes?.success) {
+        throw new Error(apiRes?.message || apiRes?.error || 'Could not update urgent priority');
+      }
+      if (apiRes.order) {
+        applyLocal({
+          ...apiRes.order,
+          order_items: apiRes.order.order_items || apiRes.order.items || order.order_items,
+          order_batches: apiRes.order.order_batches || apiRes.order.batches || order.order_batches,
+        });
+      }
+    } catch (err) {
+      applyLocal({ is_urgent: prevUrgent, urgent_at: prevUrgentAt, urgent_by: prevUrgentBy });
+      Alert.alert('Urgent Priority', err?.message || 'Failed to update urgent priority');
+    } finally {
+      inFlightOrderActionsRef.current.delete(`${order.id}:urgent`);
+    }
+  };
+
   const updateOrderStatus = async (orderId, newStatus) => {
     if (!orderId || inFlightOrderActionsRef.current.has(orderId)) return;
     const currentOrder = orders.find(o => o.id === orderId) || (selectedOrder?.id === orderId ? selectedOrder : null);
@@ -1250,6 +1301,11 @@ export default function OrdersScreen({ route }) {
     const matchRole = role !== 'waiter' || ['ready', 'served'].includes(o.status);
     const matchAssignedTable = !isWaiterUser || assignedTableIds.length === 0 || !o.table_id || assignedTableIds.includes(o.table_id);
     return matchStatus && matchSearch && matchRole && matchAssignedTable;
+  }).sort((a, b) => {
+    const aActiveUrg = a.is_urgent && ['new', 'accepted', 'preparing', 'ready'].includes(a.status) ? 1 : 0;
+    const bActiveUrg = b.is_urgent && ['new', 'accepted', 'preparing', 'ready'].includes(b.status) ? 1 : 0;
+    if (aActiveUrg !== bActiveUrg) return bActiveUrg - aActiveUrg;
+    return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
   });
 
   const filteredCalls = calls.filter(c => {
@@ -1295,6 +1351,36 @@ export default function OrdersScreen({ route }) {
             <Ionicons name="checkmark-circle-outline" size={18} color="#fff" style={{ marginRight: 6 }} />
             <Text style={styles.btnText}>Accept Order</Text>
           </TouchableOpacity>
+        )}
+
+        {['owner', 'manager', 'supervisor', 'super_admin'].includes(role) && ['new', 'accepted', 'preparing', 'ready'].includes(s) && !isAggOrder && (
+          <>
+            {!isDeliveryOrderItem && s === 'new' && !order.is_urgent && (
+              <TouchableOpacity
+                style={[styles.btn, { backgroundColor: '#e11d48', marginTop: 8 }]}
+                disabled={actionLoading}
+                onPress={() => toggleOrderUrgent(order, true, true)}
+              >
+                <Ionicons name="flame" size={16} color="#fff" style={{ marginRight: 4 }} />
+                <Text style={styles.btnText}>Accept + Urgent</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              style={[
+                styles.btn,
+                order.is_urgent
+                  ? { backgroundColor: '#e11d48', marginTop: 8 }
+                  : { backgroundColor: '#fff1f2', borderWidth: 1, borderColor: '#fda4af', marginTop: 8 },
+              ]}
+              disabled={actionLoading}
+              onPress={() => toggleOrderUrgent(order, !order.is_urgent)}
+            >
+              <Ionicons name="flame" size={16} color={order.is_urgent ? '#fff' : '#e11d48'} style={{ marginRight: 4 }} />
+              <Text style={[styles.btnText, { color: order.is_urgent ? '#fff' : '#be123c' }]}>
+                {order.is_urgent ? 'Urgent' : 'Mark Urgent'}
+              </Text>
+            </TouchableOpacity>
+          </>
         )}
 
         {s === 'accepted' && (
@@ -1426,9 +1512,14 @@ export default function OrdersScreen({ route }) {
     const isPaid = item.payment_status === 'paid' || item.payment_status === 'completed' || item.payment_status === 'partially_refunded' || item.status === 'completed';
     const isFullRefunded = item.payment_status === 'refunded';
 
+    const isActiveUrgent = Boolean(item.is_urgent) && ['new', 'accepted', 'preparing', 'ready'].includes(item.status);
+
     return (
       <TouchableOpacity
-        style={styles.orderCard}
+        style={[
+          styles.orderCard,
+          isActiveUrgent && { borderColor: '#e11d48', borderLeftWidth: 5, backgroundColor: '#fff1f2' },
+        ]}
         onPress={() => setSelectedOrder(item)}
         activeOpacity={0.7}
       >
@@ -1443,6 +1534,11 @@ export default function OrdersScreen({ route }) {
             <View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Text style={styles.tableName}>{isSwiggy ? 'SWIGGY' : isZomato ? 'ZOMATO' : tableName}</Text>
+                {isActiveUrgent && (
+                  <View style={{ backgroundColor: '#e11d48', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
+                    <Text style={{ fontSize: 9, fontWeight: '800', color: '#ffffff' }}>URGENT</Text>
+                  </View>
+                )}
                 {isStockPending && (
                   <View style={{ backgroundColor: '#fef3c7', paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4 }}>
                     <Text style={{ fontSize: 9, fontWeight: '800', color: '#92400e' }}>STOCK PENDING</Text>
@@ -2562,6 +2658,7 @@ export default function OrdersScreen({ route }) {
             </View>
 
             {paymentTargetOrder && (
+              <>
               <ScrollView showsVerticalScrollIndicator={false}>
                 {/* Order Header */}
                 <View style={styles.payTargetCard}>
@@ -2626,11 +2723,13 @@ export default function OrdersScreen({ route }) {
                     </View>
                   </View>
                 </View>
-
+              </ScrollView>
+              <View style={{ borderTopWidth: 1, borderTopColor: '#e2e8f0', paddingTop: 10 }}>
                 {/* Confirm Button */}
                 <TouchableOpacity
                   style={[
                     styles.payConfirmBtn,
+                    { marginTop: 0 },
                     (!selectedPaymentMethod || paymentProcessing) && { opacity: 0.5, backgroundColor: '#94a3b8' }
                   ]}
                   disabled={!selectedPaymentMethod || paymentProcessing}
@@ -2644,7 +2743,8 @@ export default function OrdersScreen({ route }) {
                     </Text>
                   )}
                 </TouchableOpacity>
-              </ScrollView>
+              </View>
+              </>
             )}
           </View>
         </View>

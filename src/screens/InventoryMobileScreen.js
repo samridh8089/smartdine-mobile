@@ -2,10 +2,10 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
   ActivityIndicator, RefreshControl, TextInput, ScrollView,
-  Modal, Alert, Platform, Image
+  Modal, Alert, Platform, Image, KeyboardAvoidingView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons, MaterialCommunityIcons, Feather } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '../lib/supabase';
 import { COLORS, FONTS, formatCurrency } from '../lib/theme';
@@ -1397,8 +1397,8 @@ export default function InventoryMobileScreen({ route, navigation }) {
       <View style={styles.stockCard}>
         <View style={styles.stockCardTop}>
           <View style={[styles.stockIconCircle, isLow && { backgroundColor: '#fee2e2' }]}>
-            <MaterialCommunityIcons
-              name={isLow ? 'alert-decagram' : 'package-variant-closed'}
+            <Ionicons
+              name={isLow ? 'warning-outline' : 'cube-outline'}
               size={22}
               color={isLow ? '#dc2626' : COLORS.primary}
             />
@@ -1444,7 +1444,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
             style={styles.actionBtnEdit}
             onPress={() => handleOpenItemModal(item)}
           >
-            <Feather name="edit-2" size={14} color="#2563eb" />
+            <Ionicons name="create-outline" size={14} color="#2563eb" />
             <Text style={styles.actionBtnEditText}>Edit</Text>
           </TouchableOpacity>
 
@@ -1452,7 +1452,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
             style={styles.actionBtnDelete}
             onPress={() => handleDeleteItem(item)}
           >
-            <Feather name="trash" size={14} color="#ef4444" />
+            <Ionicons name="trash-outline" size={14} color="#ef4444" />
           </TouchableOpacity>
         </View>
       </View>
@@ -1516,8 +1516,8 @@ export default function InventoryMobileScreen({ route, navigation }) {
       <View style={styles.recipeCard}>
         <View style={styles.recipeHeader}>
           <View style={[styles.recipeIconCircle, { backgroundColor: hasRecipe ? '#ede9fe' : '#f1f5f9' }]}>
-            <MaterialCommunityIcons
-              name={hasRecipe ? 'chef-hat' : 'food-fork-drink'}
+            <Ionicons
+              name={hasRecipe ? 'flame-outline' : 'restaurant-outline'}
               size={22}
               color={hasRecipe ? '#7c3aed' : '#64748b'}
             />
@@ -1590,7 +1590,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
             style={[styles.recipeActionBtnMain, { backgroundColor: hasRecipe ? '#7c3aed' : '#4f46e5' }]}
             onPress={() => handleOpenRecipeModal(menuItem)}
           >
-            <Feather name={hasRecipe ? "edit-2" : "plus-circle"} size={14} color="#ffffff" />
+            <Ionicons name={hasRecipe ? "create-outline" : "add-circle-outline"} size={14} color="#ffffff" />
             <Text style={styles.recipeActionBtnMainText}>{hasRecipe ? 'Edit Recipe' : '+ Create Recipe'}</Text>
           </TouchableOpacity>
 
@@ -1709,8 +1709,8 @@ export default function InventoryMobileScreen({ route, navigation }) {
           style={[styles.tabBtn, activeTab === 'stock' && styles.tabBtnActive]}
           onPress={() => setActiveTab('stock')}
         >
-          <MaterialCommunityIcons
-            name="package-variant"
+          <Ionicons
+            name="cube-outline"
             size={16}
             color={activeTab === 'stock' ? COLORS.primary : '#64748b'}
           />
@@ -1723,8 +1723,8 @@ export default function InventoryMobileScreen({ route, navigation }) {
           style={[styles.tabBtn, activeTab === 'ledger' && styles.tabBtnActive]}
           onPress={() => setActiveTab('ledger')}
         >
-          <MaterialCommunityIcons
-            name="history"
+          <Ionicons
+            name="time-outline"
             size={16}
             color={activeTab === 'ledger' ? COLORS.primary : '#64748b'}
           />
@@ -1737,8 +1737,8 @@ export default function InventoryMobileScreen({ route, navigation }) {
           style={[styles.tabBtn, activeTab === 'recipes' && styles.tabBtnActive]}
           onPress={() => setActiveTab('recipes')}
         >
-          <MaterialCommunityIcons
-            name="book-open-outline"
+          <Ionicons
+            name="book-outline"
             size={16}
             color={activeTab === 'recipes' ? '#7c3aed' : '#64748b'}
           />
@@ -1751,8 +1751,8 @@ export default function InventoryMobileScreen({ route, navigation }) {
           style={[styles.tabBtn, activeTab === 'audit' && styles.tabBtnActive]}
           onPress={() => setActiveTab('audit')}
         >
-          <MaterialCommunityIcons
-            name="clipboard-check-outline"
+          <Ionicons
+            name="checkmark-done-outline"
             size={16}
             color={activeTab === 'audit' ? '#dc2626' : '#64748b'}
           />
@@ -1892,12 +1892,13 @@ export default function InventoryMobileScreen({ route, navigation }) {
 
           {filteredItems.length === 0 ? (
             <View style={styles.centerBox}>
-              <MaterialCommunityIcons name="package-variant-closed" size={48} color="#94a3b8" />
+              <Ionicons name="cube-outline" size={48} color="#94a3b8" />
               <Text style={styles.emptyTitle}>No Items</Text>
             </View>
           ) : (
             <FlatList
               data={filteredItems}
+              keyboardShouldPersistTaps="handled"
               keyExtractor={item => item.id}
               renderItem={renderStockItem}
               contentContainerStyle={styles.listContent}
@@ -1908,7 +1909,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
       ) : activeTab === 'ledger' ? (
         transactions.length === 0 ? (
           <View style={styles.centerBox}>
-            <MaterialCommunityIcons name="history" size={48} color="#94a3b8" />
+            <Ionicons name="time-outline" size={48} color="#94a3b8" />
             <Text style={styles.emptyTitle}>History appears here</Text>
           </View>
         ) : (
@@ -1928,6 +1929,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
       ) : (
         <FlatList
           data={menuItems.filter(mi => (mi.name || '').toLowerCase().includes(searchQuery.toLowerCase()))}
+          keyboardShouldPersistTaps="handled"
           keyExtractor={item => item.id}
           renderItem={renderRecipeCard}
           contentContainerStyle={styles.listContent}
@@ -1951,7 +1953,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
           }
           ListEmptyComponent={
             <View style={styles.centerBox}>
-              <MaterialCommunityIcons name="chef-hat" size={48} color="#94a3b8" />
+              <Ionicons name="flame-outline" size={48} color="#94a3b8" />
               <Text style={styles.emptyTitle}>Add dishes in Menu</Text>
             </View>
           }
@@ -1961,7 +1963,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
 
       {/* 1. ADD / EDIT ITEM MODAL */}
       <Modal visible={showItemModal} transparent animationType="slide" onRequestClose={() => setShowItemModal(false)}>
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>{editingItem ? 'Edit Ingredient' : 'New Ingredient'}</Text>
@@ -1970,7 +1972,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={{ maxHeight: 500 }} showsVerticalScrollIndicator={false}>
+            <ScrollView style={{ maxHeight: 500 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <Text style={styles.inputLabel}>Item Name *</Text>
               <TextInput
                 style={styles.modalInput}
@@ -2081,8 +2083,10 @@ export default function InventoryMobileScreen({ route, navigation }) {
                 onChangeText={setItemSupplier}
               />
 
+            </ScrollView>
+            <View style={{ borderTopWidth: 1, borderTopColor: '#e2e8f0', paddingTop: 10 }}>
               <TouchableOpacity
-                style={styles.modalSubmitBtn}
+                style={[styles.modalSubmitBtn, { marginTop: 0 }]}
                 onPress={handleSaveItem}
                 disabled={savingItem}
               >
@@ -2092,14 +2096,14 @@ export default function InventoryMobileScreen({ route, navigation }) {
                   <Text style={styles.modalSubmitBtnText}>{editingItem ? 'Save Changes' : 'Create Item'}</Text>
                 )}
               </TouchableOpacity>
-            </ScrollView>
+            </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* 2. PURCHASE / STOCK IN MODAL */}
       <Modal visible={showPurchaseModal} transparent animationType="slide" onRequestClose={() => setShowPurchaseModal(false)}>
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Purchase Entry / Stock In</Text>
@@ -2108,7 +2112,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={{ maxHeight: 480 }} showsVerticalScrollIndicator={false}>
+            <ScrollView style={{ maxHeight: 480 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <Text style={styles.inputLabel}>Select Ingredient *</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
                 {inventoryItems.map(it => (
@@ -2193,8 +2197,10 @@ export default function InventoryMobileScreen({ route, navigation }) {
                 onChangeText={setPurchaseNotes}
               />
 
+            </ScrollView>
+            <View style={{ borderTopWidth: 1, borderTopColor: '#e2e8f0', paddingTop: 10 }}>
               <TouchableOpacity
-                style={[styles.modalSubmitBtn, { backgroundColor: '#059669' }]}
+                style={[styles.modalSubmitBtn, { backgroundColor: '#059669', marginTop: 0 }]}
                 onPress={handleSavePurchase}
                 disabled={savingPurchase}
               >
@@ -2204,14 +2210,14 @@ export default function InventoryMobileScreen({ route, navigation }) {
                   <Text style={styles.modalSubmitBtnText}>Confirm Stock In</Text>
                 )}
               </TouchableOpacity>
-            </ScrollView>
+            </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* 3. WASTE LOG MODAL */}
       <Modal visible={showWasteModal} transparent animationType="slide" onRequestClose={() => setShowWasteModal(false)}>
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Log Kitchen Waste</Text>
@@ -2220,7 +2226,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
+            <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <Text style={styles.inputLabel}>Select Ingredient</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
                 {inventoryItems.map(it => (
@@ -2280,8 +2286,10 @@ export default function InventoryMobileScreen({ route, navigation }) {
                 onChangeText={setWasteNotes}
               />
 
+            </ScrollView>
+            <View style={{ borderTopWidth: 1, borderTopColor: '#e2e8f0', paddingTop: 10 }}>
               <TouchableOpacity
-                style={[styles.modalSubmitBtn, { backgroundColor: '#dc2626' }]}
+                style={[styles.modalSubmitBtn, { backgroundColor: '#dc2626', marginTop: 0 }]}
                 onPress={handleSaveWaste}
                 disabled={savingWaste}
               >
@@ -2291,14 +2299,14 @@ export default function InventoryMobileScreen({ route, navigation }) {
                   <Text style={styles.modalSubmitBtnText}>Record Waste</Text>
                 )}
               </TouchableOpacity>
-            </ScrollView>
+            </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* 4. RECIPE CONFIGURE & EDIT MODAL */}
       <Modal visible={showRecipeModal} transparent animationType="slide" onRequestClose={() => setShowRecipeModal(false)}>
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <View>
@@ -2314,7 +2322,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={{ maxHeight: 500 }} showsVerticalScrollIndicator={false}>
+            <ScrollView style={{ maxHeight: 500 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <Text style={styles.inputLabel}>Select Menu Dish *</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
                 {menuItems.map(mi => (
@@ -2637,12 +2645,12 @@ export default function InventoryMobileScreen({ route, navigation }) {
               </TouchableOpacity>
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* 5. SEARCHABLE INGREDIENT PICKER MODAL */}
       <Modal visible={showIngredientPickerModal} transparent animationType="slide" onRequestClose={() => setShowIngredientPickerModal(false)}>
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Select Inventory Ingredient</Text>
@@ -2662,7 +2670,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
               />
             </View>
 
-            <ScrollView style={{ maxHeight: 360 }}>
+            <ScrollView style={{ maxHeight: 360 }} keyboardShouldPersistTaps="handled">
               {filteredPickerIngredients.map(item => (
                 <TouchableOpacity
                   key={item.id}
@@ -2678,7 +2686,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
               ))}
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* 6. UNIT PICKER MODAL */}
@@ -2709,7 +2717,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
 
       {/* 7. SMART RECIPE AI MODAL (WITH CAMERA + GALLERY + PROMPT) */}
       <Modal visible={showAiRecipeModal} transparent animationType="slide" onRequestClose={() => setShowAiRecipeModal(false)}>
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -2721,7 +2729,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={{ maxHeight: 520 }} showsVerticalScrollIndicator={false}>
+            <ScrollView style={{ maxHeight: 520 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <Text style={styles.aiSubtitle}>
                 AI recipes with live inventory matching
               </Text>
@@ -2871,7 +2879,7 @@ export default function InventoryMobileScreen({ route, navigation }) {
               )}
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
       <RecipeBulkPurchaseModal
         visible={showBatchPlannerModal}

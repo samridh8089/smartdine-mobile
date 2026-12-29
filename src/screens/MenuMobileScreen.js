@@ -2,10 +2,10 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
   TextInput, ActivityIndicator, RefreshControl, Platform,
-  Switch, Modal, ScrollView, Alert, Image
+  Switch, Modal, ScrollView, Alert, Image, KeyboardAvoidingView
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons, MaterialCommunityIcons, Feather } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system';
@@ -1436,7 +1436,7 @@ export default function MenuMobileScreen({ route, navigation }) {
             onPress={() => { setRefreshing(true); loadMenuData(); }}
             activeOpacity={0.7}
           >
-            <Feather name="refresh-cw" size={18} color={COLORS.primary} />
+            <Ionicons name="refresh-outline" size={18} color={COLORS.primary} />
           </TouchableOpacity>
         </View>
       </View>
@@ -1455,14 +1455,14 @@ export default function MenuMobileScreen({ route, navigation }) {
           style={styles.aiSmartMenuBtn}
           onPress={handleStartAiScan}
         >
-          <MaterialCommunityIcons name="auto-fix" size={18} color="#7c3aed" />
+          <Ionicons name="sparkles-outline" size={18} color="#7c3aed" />
           <Text style={styles.aiSmartMenuBtnText}>Smart Menu AI</Text>
         </TouchableOpacity>
       </View>
 
       {/* Search Input */}
       <View style={styles.searchBarContainer}>
-        <Feather name="search" size={18} color="#94a3b8" style={{ marginRight: 8 }} />
+        <Ionicons name="search-outline" size={18} color="#94a3b8" style={{ marginRight: 8 }} />
         <TextInput
           style={styles.searchInput}
           placeholder="Search items by name or description..."
@@ -1484,6 +1484,7 @@ export default function MenuMobileScreen({ route, navigation }) {
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.categoriesScroll}
+          keyboardShouldPersistTaps="handled"
         >
           <TouchableOpacity
             style={[
@@ -1536,6 +1537,7 @@ export default function MenuMobileScreen({ route, navigation }) {
           keyExtractor={item => item.id}
           renderItem={renderItem}
           contentContainerStyle={styles.listContent}
+          keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -1545,7 +1547,7 @@ export default function MenuMobileScreen({ route, navigation }) {
           }
           ListEmptyComponent={
             <View style={styles.emptyState}>
-              <MaterialCommunityIcons name="silverware-fork-knife" size={48} color="#cbd5e1" />
+              <Ionicons name="restaurant-outline" size={48} color="#cbd5e1" />
               <Text style={styles.emptyTitle}>{searchQuery ? 'Nothing found' : 'Add your first dish'}</Text>
               <Text style={styles.emptySub}>
                 {searchQuery ? 'Try another keyword' : 'Tap "Add Dish" or "Smart Menu AI"'}
@@ -1807,7 +1809,7 @@ export default function MenuMobileScreen({ route, navigation }) {
                         handleOpenItemModal(it);
                       }}
                     >
-                      <Feather name="edit-2" size={16} color="#2563eb" />
+                      <Ionicons name="create-outline" size={16} color="#2563eb" />
                       <Text style={styles.modalEditBtnText}>Edit Dish</Text>
                     </TouchableOpacity>
 
@@ -1815,7 +1817,7 @@ export default function MenuMobileScreen({ route, navigation }) {
                       style={styles.modalDeleteBtn}
                       onPress={() => handleDeleteMenuItem(selectedItem)}
                     >
-                      <Feather name="trash" size={16} color="#dc2626" />
+                      <Ionicons name="trash-outline" size={16} color="#dc2626" />
                       <Text style={styles.modalDeleteBtnText}>Delete</Text>
                     </TouchableOpacity>
                   </View>
@@ -1828,7 +1830,7 @@ export default function MenuMobileScreen({ route, navigation }) {
 
       {/* 2. ADD / EDIT DISH MODAL (WITH CAMERA + GALLERY UPLOAD + REMOVE) */}
       <Modal visible={showItemModal} transparent animationType="slide" onRequestClose={() => setShowItemModal(false)}>
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>{editingItem ? 'Edit Dish' : 'Add New Dish'}</Text>
@@ -1837,7 +1839,7 @@ export default function MenuMobileScreen({ route, navigation }) {
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false}>
+            <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <Text style={styles.inputLabel}>Dish Name *</Text>
               <TextInput
                 style={styles.textInput}
@@ -1922,7 +1924,7 @@ export default function MenuMobileScreen({ route, navigation }) {
               </View>
 
               <Text style={styles.inputLabel}>Category</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }} keyboardShouldPersistTaps="handled">
                 {categories.map(c => (
                   <TouchableOpacity
                     key={c.id}
@@ -2182,9 +2184,10 @@ export default function MenuMobileScreen({ route, navigation }) {
                   </View>
                 )}
               </View>
-
+            </ScrollView>
+            <View style={{ borderTopWidth: 1, borderTopColor: '#e2e8f0', paddingTop: 10 }}>
               <TouchableOpacity
-                style={styles.modalSubmitBtn}
+                style={[styles.modalSubmitBtn, { marginTop: 0 }]}
                 onPress={handleSaveMenuItem}
                 disabled={savingItem}
               >
@@ -2194,9 +2197,9 @@ export default function MenuMobileScreen({ route, navigation }) {
                   <Text style={styles.modalSubmitBtnText}>{editingItem ? 'Save Changes' : 'Publish Dish'}</Text>
                 )}
               </TouchableOpacity>
-            </ScrollView>
+            </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* 3. SMART MENU BY CLEVEROPS AI SCANNER MODAL (EXACT SAME AS WEB) */}
@@ -2205,7 +2208,7 @@ export default function MenuMobileScreen({ route, navigation }) {
           <View style={[styles.modalCard, { maxHeight: '90%' }]}>
             <View style={styles.modalHeader}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <MaterialCommunityIcons name="auto-fix" size={22} color="#7c3aed" />
+                <Ionicons name="sparkles-outline" size={22} color="#7c3aed" />
                 <Text style={styles.modalTitle}>Smart Menu AI Digitizer</Text>
               </View>
               <TouchableOpacity onPress={() => setShowAiModal(false)}>
@@ -2372,7 +2375,7 @@ export default function MenuMobileScreen({ route, navigation }) {
 
       {/* Quick Edit Extracted Dish Modal */}
       <Modal visible={editDishModalVisible} transparent animationType="fade" onRequestClose={() => setEditDishModalVisible(false)}>
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={[styles.modalCard, { maxHeight: '80%' }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Edit Dish Before Publish</Text>
@@ -2381,7 +2384,7 @@ export default function MenuMobileScreen({ route, navigation }) {
               </TouchableOpacity>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false}>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <Text style={styles.inputLabel}>Dish Name *</Text>
               <TextInput
                 style={styles.textInput}
@@ -2430,7 +2433,7 @@ export default function MenuMobileScreen({ route, navigation }) {
               </TouchableOpacity>
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* PROVISIONING LOADING FLOW MODAL */}
@@ -2481,7 +2484,7 @@ export default function MenuMobileScreen({ route, navigation }) {
           setReviewsModalVisible(false);
         }}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={[styles.modalCard, { maxHeight: '90%' }]}>
             <View style={styles.modalHeader}>
               <View style={{ flex: 1 }}>
@@ -2513,7 +2516,7 @@ export default function MenuMobileScreen({ route, navigation }) {
             </View>
 
             {editingReview ? (
-              <ScrollView style={{ maxHeight: 440 }} showsVerticalScrollIndicator={false}>
+              <ScrollView style={{ maxHeight: 440 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
                 <Text style={{ fontSize: 14, fontWeight: '800', color: '#0f172a', marginBottom: 8 }}>
                   Edit Feedback: {editingReview.menu_item_name}
                 </Text>
@@ -2631,7 +2634,7 @@ export default function MenuMobileScreen({ route, navigation }) {
                   })}
                 </View>
 
-                <ScrollView style={{ maxHeight: 400 }} showsVerticalScrollIndicator={false}>
+                <ScrollView style={{ maxHeight: 400 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
                   {(() => {
                     const list = reviewModalBaseList.filter((r) => {
                       if (reviewFilter === 'negative') return r.rating <= 2;
@@ -2711,7 +2714,7 @@ export default function MenuMobileScreen({ route, navigation }) {
               </>
             )}
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -2794,7 +2797,7 @@ const styles = StyleSheet.create({
   itemCardDisabled: { opacity: 0.65, backgroundColor: '#f8fafc' },
   itemCardContent: {},
   dishListThumb: { width: 72, height: 72, borderRadius: 14, backgroundColor: 'transparent', borderWidth: 1, borderColor: '#f1f5f9' },
-  dishModalDetailImage: { width: '100%', height: 160, borderRadius: 12, marginBottom: 12, backgroundColor: 'transparent' },
+  dishModalDetailImage: { width: '100%', height: 160, borderRadius: 14, borderWidth: 1, borderColor: 'rgba(15, 23, 42, 0.08)', marginBottom: 12, backgroundColor: 'transparent' },
   itemHeaderRow: { flexDirection: 'row', alignItems: 'center' },
   vegBadge: { width: 14, height: 14, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', borderRadius: 2 },
   vegBorder: { borderColor: '#16a34a' },
@@ -2860,14 +2863,14 @@ const styles = StyleSheet.create({
   // Dish Image Picker Styles
   dishImagePreviewCard: {
     backgroundColor: '#f8fafc',
-    borderRadius: 12,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: '#e2e8f0',
     padding: 10,
     alignItems: 'center',
     marginTop: 4,
   },
-  dishImagePreview: { width: '100%', height: 140, borderRadius: 8, backgroundColor: '#e2e8f0' },
+  dishImagePreview: { width: '100%', height: 140, borderRadius: 14, borderWidth: 1, borderColor: 'rgba(15, 23, 42, 0.08)', backgroundColor: '#e2e8f0' },
   dishImageButtonsRow: { flexDirection: 'row', gap: 8, marginTop: 8, width: '100%' },
   imageActionBtn: {
     flex: 1,
