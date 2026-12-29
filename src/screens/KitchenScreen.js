@@ -7,7 +7,7 @@ import {
   Alert, Modal, TextInput, Animated, Vibration, FlatList,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons, MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Updates from 'expo-updates';
@@ -130,6 +130,9 @@ export default function KitchenScreen({ route }) {
           b.orders &&
           !['completed', 'cancelled'].includes(b.orders.status) &&
           !b.special_instructions?.includes('[CANCELLED]') &&
+          !b.special_instructions?.includes('[SWIGGY]') &&
+          !b.special_instructions?.includes('[ZOMATO]') &&
+          !['swiggy', 'zomato'].includes(String(b.orders.table_name || '').toLowerCase()) &&
           b.status !== 'cancelled'
         )
         .map(b => {
@@ -938,7 +941,7 @@ export default function KitchenScreen({ route }) {
         </View>
       ) : !restaurantId ? (
         <View style={styles.center}>
-          <MaterialCommunityIcons name="chef-hat" size={54} color="#cbd5e1" style={{ marginBottom: 16 }} />
+          <Ionicons name="flame-outline" size={54} color="#cbd5e1" style={{ marginBottom: 16 }} />
           <Text style={[styles.emptyTitle, { textAlign: 'center', paddingHorizontal: 32 }]}>
             Restaurant Not Linked
           </Text>
@@ -960,7 +963,7 @@ export default function KitchenScreen({ route }) {
           }
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
-              <MaterialCommunityIcons name="chef-hat" size={54} color="#cbd5e1" style={{ marginBottom: 12 }} />
+              <Ionicons name="flame-outline" size={54} color="#cbd5e1" style={{ marginBottom: 12 }} />
               <Text style={styles.emptyTitle}>
                 {activeTab === 'new' ? t('allCaughtUp') : activeTab === 'preparing' ? t('kitchenClear') : t('allPickedUp')}
               </Text>

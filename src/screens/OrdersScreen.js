@@ -4,10 +4,10 @@ import { useUiLanguage } from '../lib/uiCopy';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
   ActivityIndicator, ScrollView, RefreshControl, Platform,
-  Alert, TextInput, Modal, Vibration, Linking, Share, Clipboard,
+  Alert, TextInput, Modal, Vibration, Linking, Share, Clipboard, KeyboardAvoidingView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons, MaterialIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../lib/supabase';
@@ -108,6 +108,8 @@ export default function OrdersScreen({ route }) {
   const [actionLoading, setActionLoading] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
+  const [aggUndoTarget, setAggUndoTarget] = useState(null);
+  const [aggUndoReason, setAggUndoReason] = useState('Wrong punch');
   const [isOffline, setIsOffline] = useState(false);
   const [pendingQueue, setPendingQueue] = useState([]);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
@@ -764,7 +766,7 @@ export default function OrdersScreen({ route }) {
     setPaymentProcessing(true);
     try {
       const now = new Date().toISOString();
-      const staffName = profile?.full_name || profile?.name || (role === 'owner' ? 'Harsh Mehta' : 'Staff');
+      const staffName = profile?.full_name || profile?.name || (role === 'owner' ? 'Owner' : 'Staff');
       const staffRole = profile?.role ? (profile.role.charAt(0).toUpperCase() + profile.role.slice(1)) : 'Owner';
       const collectorStr = `${staffName} (${staffRole})`;
       const method = chosenMethodLabel.toLowerCase();
@@ -1264,6 +1266,10 @@ export default function OrdersScreen({ route }) {
       orderTypeLower === 'delivery' ||
       String(order.table_name || '').toLowerCase().includes('delivery') ||
       notesStr.includes('[DELIVERY]');
+    const methodLower = String(order.payment_method || '').toLowerCase();
+    const isSwiggyOrder = methodLower === 'swiggy' || notesStr.includes('[SWIGGY]');
+    const isZomatoOrder = methodLower === 'zomato' || notesStr.includes('[ZOMATO]');
+    const isAggOrder = isSwiggyOrder || isZomatoOrder;
 
     return (
       <View style={styles.actionRow}>
@@ -1361,7 +1367,7 @@ export default function OrdersScreen({ route }) {
           </TouchableOpacity>
         )}
 
-        {['owner', 'manager'].includes(role) && (order.payment_status === 'paid' || order.payment_status === 'partially_refunded') && (
+        {['owner', 'manager'].includes(role) && !isAggOrder && (order.payment_status === 'paid' || order.payment_status === 'partially_refunded') && (
           <TouchableOpacity
             style={[styles.btn, { backgroundColor: '#e11d48', marginTop: 8 }]}
             disabled={actionLoading || refundProcessing}
@@ -1375,6 +1381,20 @@ export default function OrdersScreen({ route }) {
           >
             <Ionicons name="return-down-back-outline" size={18} color="#fff" style={{ marginRight: 6 }} />
             <Text style={styles.btnText}>{isRazorpayPaidOrder(order) ? 'Issue Razorpay Refund' : 'Issue Refund'}</Text>
+          </TouchableOpacity>
+        )}
+
+        {['owner', 'manager'].includes(role) && isAggOrder && s !== 'cancelled' && (
+          <TouchableOpacity
+            style={[styles.btn, { backgroundColor: '#e11d48', marginTop: 8 }]}
+            disabled={actionLoading}
+            onPress={() => {
+              setAggUndoReason('Wrong punch');
+              setAggUndoTarget(order);
+            }}
+          >
+            <Ionicons name="return-down-back-outline" size={18} color="#fff" style={{ marginRight: 6 }} />
+            <Text style={styles.btnText}>Undo {isSwiggyOrder ? 'Swiggy' : 'Zomato'} Order</Text>
           </TouchableOpacity>
         )}
 
@@ -1396,6 +1416,13 @@ export default function OrdersScreen({ route }) {
     const statusColor = getStatusColor(item.status);
     const items = item.order_items || [];
     const tableName = item.table_name || (item.order_type === 'takeaway' ? 'Takeaway' : `Table ${item.table_id || ''}`);
+    const methodLower = String(item.payment_method || '').toLowerCase();
+    const notesStr = String(item.takeaway_notes || '');
+    const isSwiggy = methodLower === 'swiggy' || notesStr.includes('[SWIGGY]');
+    const isZomato = methodLower === 'zomato' || notesStr.includes('[ZOMATO]');
+    const isAggOrder = isSwiggy || isZomato;
+    const isStockPending = isAggOrder && notesStr.includes('STOCK: PENDING');
+    const punchedByMatch = isAggOrder ? notesStr.match(/PUNCHED_BY:\s*([^|]+)/i) : null;
     const isPaid = item.payment_status === 'paid' || item.payment_status === 'completed' || item.payment_status === 'partially_refunded' || item.status === 'completed';
     const isFullRefunded = item.payment_status === 'refunded';
 
@@ -1408,16 +1435,24 @@ export default function OrdersScreen({ route }) {
         <View style={styles.cardHeader}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Ionicons
-              name={item.order_type === 'takeaway' ? 'bag-handle-outline' : 'restaurant-outline'}
+              name={isAggOrder ? 'bicycle' : (item.order_type === 'takeaway' ? 'bag-handle-outline' : 'restaurant-outline')}
               size={18}
-              color={COLORS.textDark}
+              color={isSwiggy ? '#FC8019' : isZomato ? '#E23744' : COLORS.textDark}
               style={{ marginRight: 6 }}
             />
             <View>
-              <Text style={styles.tableName}>{tableName}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Text style={styles.tableName}>{isSwiggy ? 'SWIGGY' : isZomato ? 'ZOMATO' : tableName}</Text>
+                {isStockPending && (
+                  <View style={{ backgroundColor: '#fef3c7', paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4 }}>
+                    <Text style={{ fontSize: 9, fontWeight: '800', color: '#92400e' }}>STOCK PENDING</Text>
+                  </View>
+                )}
+              </View>
               <Text style={{ fontSize: 11, fontWeight: '700', color: '#64748b' }}>
                 #{getFormattedOrderId(item, profile?.restaurant_name || '')}
                 {(item.bill_number || item.kot_number) ? ` • ${item.bill_number || item.kot_number}` : ''}
+                {punchedByMatch ? ` • By ${punchedByMatch[1].trim()}` : ''}
               </Text>
             </View>
           </View>
@@ -1605,6 +1640,7 @@ export default function OrdersScreen({ route }) {
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.chipScroll}
+              keyboardShouldPersistTaps="handled"
             >
               {ORDER_STATUSES.map(st => {
                 const active = statusFilter === st;
@@ -1632,6 +1668,7 @@ export default function OrdersScreen({ route }) {
             <FlatList
               data={filteredOrders}
               keyExtractor={item => item.id}
+              keyboardShouldPersistTaps="handled"
               renderItem={renderOrderItem}
               contentContainerStyle={styles.listContent}
               refreshControl={
@@ -1652,6 +1689,7 @@ export default function OrdersScreen({ route }) {
           data={calls}
           keyExtractor={item => item.id}
           contentContainerStyle={styles.listContent}
+          keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadCalls(); }} />
           }
@@ -1725,7 +1763,7 @@ export default function OrdersScreen({ route }) {
           transparent
           onRequestClose={() => setSelectedOrder(null)}
         >
-          <View style={styles.modalOverlay}>
+          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
             <View style={styles.modalContent}>
               <View style={styles.modalHeader}>
                 <View>
@@ -1740,7 +1778,7 @@ export default function OrdersScreen({ route }) {
                 </TouchableOpacity>
               </View>
 
-              <ScrollView style={{ maxHeight: 380, marginVertical: 10 }} showsVerticalScrollIndicator={false}>
+              <ScrollView style={{ maxHeight: 380, marginVertical: 10 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
                 <Text style={styles.sectionLabel}>ORDER ITEMS</Text>
                 {(selectedOrder.order_items || []).map((item, idx) => (
                   <View key={idx} style={styles.itemRow}>
@@ -2412,9 +2450,97 @@ export default function OrdersScreen({ route }) {
 
                         {getActionButtons(selectedOrder)}
             </View>
-          </View>
+          </KeyboardAvoidingView>
         </Modal>
       )}
+
+      {/* Swiggy / Zomato Undo Reason Modal */}
+      <Modal
+        visible={Boolean(aggUndoTarget)}
+        animationType="slide"
+        transparent
+        onRequestClose={() => { if (!actionLoading) setAggUndoTarget(null); }}
+      >
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeaderRow}>
+              <Text style={styles.modalHeaderTitle}>Cancel Swiggy / Zomato Order</Text>
+              <TouchableOpacity onPress={() => { if (!actionLoading) setAggUndoTarget(null); }}>
+                <Ionicons name="close" size={22} color="#64748b" />
+              </TouchableOpacity>
+            </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+              {['Wrong punch', 'Cancelled on app', 'Duplicate order', 'Customer cancelled'].map((preset) => (
+                <TouchableOpacity
+                  key={preset}
+                  onPress={() => setAggUndoReason(preset)}
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 999,
+                    borderWidth: 1,
+                    borderColor: aggUndoReason === preset ? '#e11d48' : '#cbd5e1',
+                    backgroundColor: aggUndoReason === preset ? '#e11d48' : '#f8fafc',
+                  }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: aggUndoReason === preset ? '#fff' : '#334155' }}>
+                    {preset}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <TextInput
+              value={aggUndoReason}
+              onChangeText={setAggUndoReason}
+              maxLength={160}
+              placeholder="Enter cancel reason..."
+              style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, padding: 10, fontSize: 13, color: '#0f172a', marginBottom: 14 }}
+            />
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <TouchableOpacity
+                disabled={actionLoading}
+                onPress={() => setAggUndoTarget(null)}
+                style={[styles.btn, { flex: 1, backgroundColor: '#e2e8f0' }]}
+              >
+                <Text style={[styles.btnText, { color: '#334155' }]}>Keep</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                disabled={actionLoading || !aggUndoReason.trim()}
+                onPress={async () => {
+                  if (!aggUndoTarget || !aggUndoReason.trim()) return;
+                  setActionLoading(true);
+                  try {
+                    const res = await fetchWithAuth('/api/staff/aggregator-cancel', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        orderId: aggUndoTarget.id,
+                        restaurantId,
+                        reason: aggUndoReason.trim(),
+                      }),
+                    });
+                    const json = await res.json().catch(() => ({}));
+                    if (!res.ok || !json.success) {
+                      Alert.alert('Cancel Failed', json.error || 'Could not cancel order.');
+                      return;
+                    }
+                    Alert.alert('Order Cancelled', json.stockRestored ? 'Stock restored.' : 'Order cancelled.');
+                    setAggUndoTarget(null);
+                    setSelectedOrder(null);
+                    await loadOrders();
+                  } catch (err) {
+                    Alert.alert('Cancel Failed', err?.message || 'Network error while cancelling order.');
+                  } finally {
+                    setActionLoading(false);
+                  }
+                }}
+                style={[styles.btn, { flex: 1, backgroundColor: '#e11d48', opacity: !aggUndoReason.trim() ? 0.5 : 1 }]}
+              >
+                <Text style={styles.btnText}>{actionLoading ? 'Saving...' : 'Confirm Cancel'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
 
       {/* Interactive Payment Collection Modal */}
       <Modal
@@ -2492,7 +2618,7 @@ export default function OrdersScreen({ route }) {
                     <Ionicons name="person-circle-outline" size={24} color={COLORS.primary} style={{ marginRight: 8 }} />
                     <View>
                       <Text style={styles.payCollectorName}>
-                        {profile?.full_name || profile?.name || (role === 'owner' ? 'Harsh Mehta' : 'Staff')}
+                        {profile?.full_name || profile?.name || (role === 'owner' ? 'Owner' : 'Staff')}
                       </Text>
                       <Text style={styles.payCollectorRole}>
                         Role: {profile?.role ? (profile.role.charAt(0).toUpperCase() + profile.role.slice(1)) : 'Owner'}
@@ -2700,7 +2826,7 @@ export default function OrdersScreen({ route }) {
         transparent
         onRequestClose={() => setShowCancelModal(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={[styles.modalContent, { padding: 20 }]}>
             <Text style={styles.modalTitle}>Cancel Order</Text>
             <Text style={{ fontSize: 13, color: '#64748b', marginVertical: 8 }}>
@@ -2739,7 +2865,7 @@ export default function OrdersScreen({ route }) {
                 </TouchableOpacity>
               </View>
             </View>
-          </View>
+          </KeyboardAvoidingView>
         </Modal>
 
       {/* Issue Refund Modal (1-Click Razorpay / Cash / UPI Refund) */}
@@ -2749,7 +2875,7 @@ export default function OrdersScreen({ route }) {
         transparent
         onRequestClose={() => setShowRefundModal(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={[styles.modalContent, { padding: 20 }]}>
             <Text style={styles.modalTitle}>Issue Refund</Text>
             {selectedOrder && isRazorpayPaidOrder(selectedOrder) && refundMethodChoice !== 'cash' && (
@@ -2819,7 +2945,7 @@ export default function OrdersScreen({ route }) {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );

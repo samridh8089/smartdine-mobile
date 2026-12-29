@@ -5,7 +5,7 @@ import {
   Alert, KeyboardAvoidingView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons, MaterialIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
 import { fetchWithAuth } from '../lib/apiClient';
@@ -33,6 +33,11 @@ export default function WaiterPunchScreen({ route }) {
 
   const [selectedVariantItem, setSelectedVariantItem] = useState(null);
   const [variantModalVisible, setVariantModalVisible] = useState(false);
+  const [allMenuItemsRaw, setAllMenuItemsRaw] = useState([]);
+  const [aggConfig, setAggConfig] = useState({ enabled: true });
+  const [aggPrices, setAggPrices] = useState({});
+  const [externalOrderId, setExternalOrderId] = useState('');
+  const isAggregatorMode = orderType === 'swiggy' || orderType === 'zomato';
 
   const isSubmittingRef = useRef(false);
 
@@ -42,13 +47,25 @@ export default function WaiterPunchScreen({ route }) {
       const [{ data: t }, { data: c }, { data: m }] = await Promise.all([
         supabase.from('tables').select('*').eq('restaurant_id', restaurantId).order('name'),
         supabase.from('categories').select('*').eq('restaurant_id', restaurantId),
-        supabase.from('menu_items').select('*, menu_item_variants(*)').eq('restaurant_id', restaurantId).eq('is_available', true).order('name'),
+        supabase.from('menu_items').select('*, menu_item_variants(*)').eq('restaurant_id', restaurantId).order('name'),
       ]);
       const tableList = t || [];
+      const fullItems = m || [];
       setTables(tableList);
       setCategories(c || []);
-      setMenuItems(m || []);
+      setAllMenuItemsRaw(fullItems);
+      setMenuItems(fullItems.filter(it => it.is_available !== false));
       if (tableList.length > 0) setSelectedTable(tableList[0]);
+      // Load Swiggy/Zomato config & rates silently
+      try {
+        const base = CONFIG.API_BASE_URL || 'https://www.cleverops.in';
+        const cfgRes = await fetchWithAuth(`${base}/api/staff/aggregator-reconcile?restaurantId=${encodeURIComponent(restaurantId)}&mode=config`);
+        if (cfgRes.ok) {
+          const cfgJson = await cfgRes.json();
+          if (cfgJson?.config) setAggConfig(cfgJson.config);
+          if (cfgJson?.prices) setAggPrices(cfgJson.prices);
+        }
+      } catch (_) {}
     } catch (e) {
       console.log('WaiterPunch load error:', e?.message);
     } finally {
@@ -115,10 +132,23 @@ export default function WaiterPunchScreen({ route }) {
     return cart.filter(c => c.id === itemId).reduce((sum, c) => sum + c.quantity, 0);
   }
 
-  const cartTotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
+  function resolvePlatformPrice(item, variant = null) {
+    const basePrice = variant ? Number(variant.price) : Number(item.price || 0);
+    if (!isAggregatorMode) return basePrice;
+    if (variant?.id && aggPrices[`${item.id}::${variant.id}`]?.[orderType] != null) {
+      return Number(aggPrices[`${item.id}::${variant.id}`][orderType]);
+    }
+    if (aggPrices[item.id]?.[orderType] != null) {
+      return Number(aggPrices[item.id][orderType]);
+    }
+    return basePrice;
+  }
+
+  const cartTotal = cart.reduce((s, i) => s + resolvePlatformPrice(i, i.variantId ? { id: i.variantId, price: i.price } : null) * i.quantity, 0);
   const cartCount = cart.reduce((s, i) => s + i.quantity, 0);
 
-  const filteredItems = menuItems.filter(item => {
+  const sourceMenuItems = isAggregatorMode && allMenuItemsRaw.length > 0 ? allMenuItemsRaw : menuItems;
+  const filteredItems = sourceMenuItems.filter(item => {
     const matchCat = selectedCategory === 'all' || item.category_id === selectedCategory;
     const matchSearch = !search || item.name.toLowerCase().includes(search.toLowerCase());
     return matchCat && matchSearch;
@@ -127,6 +157,54 @@ export default function WaiterPunchScreen({ route }) {
   async function submitOrder() {
     if (isSubmittingRef.current || submitting) return;
     if (cart.length === 0) { Alert.alert('Empty Cart', 'Please add at least one item'); return; }
+
+    // Swiggy / Zomato silent dish-punch branch (auto stock minus, no KDS, no bell)
+    if (orderType === 'swiggy' || orderType === 'zomato') {
+      isSubmittingRef.current = true;
+      setSubmitting(true);
+      try {
+        const apiEndpoint = `${CONFIG.API_BASE_URL || 'https://www.cleverops.in'}/api/staff/aggregator-punch`;
+        const response = await fetchWithAuth(apiEndpoint, {
+          method: 'POST',
+          body: JSON.stringify({
+            restaurantId,
+            platform: orderType,
+            externalOrderId: externalOrderId.trim() || undefined,
+            staffName: profile?.full_name || 'Staff',
+            idempotencyKey: `agg_${orderType}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            items: cart.map(item => ({
+              menuItemId: item.id,
+              variantId: item.variantId || null,
+              variantName: item.variantName || null,
+              quantity: item.quantity,
+              notes: item.notes || '',
+            })),
+          }),
+        });
+        const resJson = await response.json().catch(() => ({}));
+        if (!response.ok || !resJson.success) {
+          throw new Error(resJson.error || `Could not save ${orderType} order.`);
+        }
+        const label = orderType === 'swiggy' ? 'Swiggy' : 'Zomato';
+        Alert.alert(
+          `${label} Order Saved`,
+          resJson.stockStatus === 'PENDING'
+            ? 'Order saved. Marked Stock Pending (will auto-deduct on restock).'
+            : 'Order saved.'
+        );
+        setCart([]);
+        setExternalOrderId('');
+        setNotes('');
+        setShowCart(false);
+      } catch (e) {
+        Alert.alert('Save Failed', e?.message || 'Could not save order.');
+      } finally {
+        isSubmittingRef.current = false;
+        setSubmitting(false);
+      }
+      return;
+    }
+
     if (orderType === 'dine_in' && (!selectedTable || !selectedTable.id)) {
       Alert.alert('Select Table', 'Please select a table');
       return;
@@ -227,8 +305,13 @@ export default function WaiterPunchScreen({ route }) {
             <View style={[styles.vegIndicatorInner, { backgroundColor: item.is_veg === false ? '#ef4444' : '#22c55e' }]} />
           </View>
           <Text style={styles.menuPrice}>
-            {hasVariants ? `₹${Math.min(...variants.map(v => Number(v.price)))}+` : formatCurrency(item.price)}
+            {hasVariants ? `₹${Math.min(...variants.map(v => resolvePlatformPrice(item, v)))}+` : formatCurrency(resolvePlatformPrice(item))}
           </Text>
+          {isAggregatorMode && item.is_available === false && (
+            <View style={{ backgroundColor: '#ffe4e6', paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4, marginLeft: 4 }}>
+              <Text style={{ fontSize: 8, fontWeight: '800', color: '#be123c' }}>0 · Off Z/S</Text>
+            </View>
+          )}
         </View>
 
         <Text style={styles.menuTitle} numberOfLines={2}>{item.name}</Text>
@@ -295,6 +378,29 @@ export default function WaiterPunchScreen({ route }) {
               Takeaway
             </Text>
           </TouchableOpacity>
+
+          {aggConfig?.enabled !== false && (
+            <>
+              <TouchableOpacity
+                style={[styles.segmentPill, orderType === 'swiggy' && { backgroundColor: '#FC8019' }]}
+                onPress={() => setOrderType('swiggy')}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.segmentPillText, { color: orderType === 'swiggy' ? '#fff' : '#FC8019' }]}>
+                  Swiggy
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.segmentPill, orderType === 'zomato' && { backgroundColor: '#E23744' }]}
+                onPress={() => setOrderType('zomato')}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.segmentPillText, { color: orderType === 'zomato' ? '#fff' : '#E23744' }]}>
+                  Zomato
+                </Text>
+              </TouchableOpacity>
+            </>
+          )}
         </View>
       </View>
 
@@ -305,6 +411,7 @@ export default function WaiterPunchScreen({ route }) {
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.tableScrollContent}
+            keyboardShouldPersistTaps="handled"
           >
             {tables.map((t, idx) => {
               const selected = selectedTable?.id === t.id;
@@ -348,6 +455,7 @@ export default function WaiterPunchScreen({ route }) {
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: 16 }}
+          keyboardShouldPersistTaps="handled"
         >
           <TouchableOpacity
             style={[styles.catChip, selectedCategory === 'all' && styles.catChipActive]}
@@ -387,6 +495,7 @@ export default function WaiterPunchScreen({ route }) {
           numColumns={2}
           renderItem={renderMenuItem}
           contentContainerStyle={styles.menuGridContent}
+          keyboardShouldPersistTaps="handled"
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Ionicons name="fast-food-outline" size={48} color="#cbd5e1" style={{ marginBottom: 12 }} />
@@ -486,7 +595,7 @@ export default function WaiterPunchScreen({ route }) {
         onRequestClose={() => setShowCart(false)}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.modalOverlay}
         >
           <View style={styles.modalContent}>
@@ -501,27 +610,31 @@ export default function WaiterPunchScreen({ route }) {
             {/* Target Info */}
             <View style={styles.targetInfoBanner}>
               <Ionicons
-                name={orderType === 'dine_in' ? 'restaurant-outline' : 'bag-handle-outline'}
+                name={isAggregatorMode ? 'bicycle' : (orderType === 'dine_in' ? 'restaurant-outline' : 'bag-handle-outline')}
                 size={18}
-                color={COLORS.primary}
+                color={orderType === 'swiggy' ? '#FC8019' : orderType === 'zomato' ? '#E23744' : COLORS.primary}
                 style={{ marginRight: 8 }}
               />
               <Text style={styles.targetInfoText}>
-                {orderType === 'dine_in'
+                {orderType === 'swiggy'
+                  ? 'Swiggy Order (Silent)'
+                  : orderType === 'zomato'
+                  ? 'Zomato Order (Silent)'
+                  : orderType === 'dine_in'
                   ? (selectedTable?.name || `Table ${selectedTable?.table_number || selectedTable?.id || '1'}`)
                   : 'Takeaway Order'}
               </Text>
             </View>
 
             {/* Cart Items List */}
-            <ScrollView style={{ maxHeight: 250, marginVertical: 12 }}>
+            <ScrollView style={{ maxHeight: 250, marginVertical: 12 }} keyboardShouldPersistTaps="handled">
               {cart.map(item => (
                 <View key={item.cartKey || item.id} style={styles.cartItemRow}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cartItemTitle}>
                       {item.name} {item.variantName ? `(${item.variantName})` : ''}
                     </Text>
-                    <Text style={styles.cartItemSubtotal}>{formatCurrency(item.price * item.quantity)}</Text>
+                    <Text style={styles.cartItemSubtotal}>{formatCurrency(resolvePlatformPrice(item, item.variantId ? { id: item.variantId, price: item.price } : null) * item.quantity)}</Text>
                   </View>
 
                   <View style={styles.qtyStepper}>
@@ -537,28 +650,40 @@ export default function WaiterPunchScreen({ route }) {
               ))}
             </ScrollView>
 
-            {/* Special Notes Input */}
-            <TextInput
-              style={styles.notesInput}
-              placeholder="Special instructions (e.g. less spicy)..."
-              placeholderTextColor="#94a3b8"
-              value={notes}
-              onChangeText={setNotes}
-            />
-
-            {/* Mark as Paid Checkbox */}
-            <TouchableOpacity
-              style={styles.paidCheckboxRow}
-              onPress={() => setMarkPaid(!markPaid)}
-            >
-              <Ionicons
-                name={markPaid ? 'checkbox' : 'square-outline'}
-                size={22}
-                color={markPaid ? COLORS.primary : '#94a3b8'}
-                style={{ marginRight: 10 }}
+            {isAggregatorMode ? (
+              <TextInput
+                style={styles.notesInput}
+                placeholder={`${orderType === 'swiggy' ? 'Swiggy' : 'Zomato'} Order ID (Optional)`}
+                placeholderTextColor="#94a3b8"
+                value={externalOrderId}
+                onChangeText={setExternalOrderId}
               />
-              <Text style={styles.paidCheckboxText}>Mark as Paid (Cash)</Text>
-            </TouchableOpacity>
+            ) : (
+              <>
+                {/* Special Notes Input */}
+                <TextInput
+                  style={styles.notesInput}
+                  placeholder="Special instructions (e.g. less spicy)..."
+                  placeholderTextColor="#94a3b8"
+                  value={notes}
+                  onChangeText={setNotes}
+                />
+
+                {/* Mark as Paid Checkbox */}
+                <TouchableOpacity
+                  style={styles.paidCheckboxRow}
+                  onPress={() => setMarkPaid(!markPaid)}
+                >
+                  <Ionicons
+                    name={markPaid ? 'checkbox' : 'square-outline'}
+                    size={22}
+                    color={markPaid ? COLORS.primary : '#94a3b8'}
+                    style={{ marginRight: 10 }}
+                  />
+                  <Text style={styles.paidCheckboxText}>Mark as Paid (Cash)</Text>
+                </TouchableOpacity>
+              </>
+            )}
 
             {/* Total Row & Submit Button */}
             <View style={styles.cartModalFooter}>
@@ -568,19 +693,25 @@ export default function WaiterPunchScreen({ route }) {
               </View>
 
               <TouchableOpacity
-                style={styles.submitBtn}
+                style={[
+                  styles.submitBtn,
+                  orderType === 'swiggy' && { backgroundColor: '#FC8019' },
+                  orderType === 'zomato' && { backgroundColor: '#E23744' },
+                ]}
                 disabled={submitting}
                 onPress={submitOrder}
               >
                 {submitting ? (
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
                     <ActivityIndicator color="#fff" size="small" />
-                    <Text style={[styles.submitBtnText, { marginLeft: 8 }]}>Placing Order...</Text>
+                    <Text style={[styles.submitBtnText, { marginLeft: 8 }]}>Saving...</Text>
                   </View>
                 ) : (
                   <>
                     <Ionicons name="checkmark-circle-outline" size={20} color="#fff" style={{ marginRight: 6 }} />
-                    <Text style={styles.submitBtnText}>Place Order</Text>
+                    <Text style={styles.submitBtnText}>
+                      {orderType === 'swiggy' ? 'Save Swiggy' : orderType === 'zomato' ? 'Save Zomato' : 'Place Order'}
+                    </Text>
                   </>
                 )}
               </TouchableOpacity>

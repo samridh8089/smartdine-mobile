@@ -7,7 +7,7 @@ import {
   Alert, TextInput, Linking, Image, Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
 import {
@@ -25,6 +25,8 @@ import {
   shouldShowMobileOwnerLocationGate,
 } from '../lib/orderUtils';
 import { fetchWithAuth } from '../lib/apiClient';
+import { CONFIG } from '../shared/config';
+import AggregatorReconcileBanner from '../components/AggregatorReconcileBanner';
 
 const INVENTORY_UNITS = [
   'kg',
@@ -198,6 +200,12 @@ export default function DashboardScreen({ route }) {
       if (txErr) {
         console.log('Ledger insert error:', txErr);
       }
+
+      // Auto-deduct any `STOCK: PENDING` Swiggy/Zomato orders after quick restock
+      fetchWithAuth(`${CONFIG.API_BASE_URL || 'https://www.cleverops.in'}/api/staff/aggregator-settle-pending`, {
+        method: 'POST',
+        body: JSON.stringify({ restaurantId }),
+      }).catch(() => {});
 
       const addedDisplay = selectedUnit === baseUnit ? `${inputQty} ${baseUnit}` : `${inputQty} ${selectedUnit} (${convertedAddedQty} ${baseUnit})`;
       Alert.alert('Success', `Added ${addedDisplay} to ${quickStockItem.name}. New Stock: ${newStock} ${baseUnit}`);
@@ -619,6 +627,8 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
             <Text style={styles.offlineBannerText}>Offline — showing last saved data</Text>
           </View>
         )}
+
+        <AggregatorReconcileBanner restaurantId={restaurantId} role={profile?.role} />
 
         {/* Header */}
         <View style={styles.header}>
@@ -1111,7 +1121,7 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
         transparent
         onRequestClose={() => setShowQuickStockModal(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={styles.modalSheet}>
             <View style={styles.modalHeaderRow}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -1124,7 +1134,7 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
             </View>
 
             {quickStockItem && (
-              <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 450 }}>
+              <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 450 }} keyboardShouldPersistTaps="handled">
                 <View style={styles.quickStockTargetCard}>
                   <Text style={styles.quickStockTargetName}>{quickStockItem.name}</Text>
                   <Text style={styles.quickStockTargetStock}>
@@ -1193,7 +1203,7 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
               </ScrollView>
             )}
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Unit Selector Modal for Quick Stock */}
@@ -1272,7 +1282,7 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
             </View>
 
             {selectedUnavailableDish && (
-              <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 450 }}>
+              <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 450 }} keyboardShouldPersistTaps="handled">
                 <View style={styles.whyDishCard}>
                   <Text style={styles.whyDishName}>{selectedUnavailableDish.name}</Text>
                   <Text style={styles.whyDishCategory}>{selectedUnavailableDish.categories?.name || 'Menu Dish'} · Out of Stock</Text>
@@ -1403,7 +1413,7 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
         animationType="slide"
         onRequestClose={handleDismissLocationGate}
       >
-        <View style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.72)', justifyContent: 'center', padding: 18 }}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.72)', justifyContent: 'center', padding: 18 }}>
           <View style={{ backgroundColor: '#ffffff', borderRadius: 20, padding: 18, maxHeight: '88%' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
               <Text style={{ fontSize: 16, fontWeight: '900', color: '#0f172a', flex: 1 }}>
@@ -1453,7 +1463,7 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
                 </TouchableOpacity>
               </View>
             ) : (
-              <ScrollView showsVerticalScrollIndicator={false}>
+              <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
                 <Text style={{ fontSize: 11, fontWeight: '700', color: '#334155', marginBottom: 4 }}>City *</Text>
                 <TextInput
                   value={gateCity}
@@ -1596,7 +1606,7 @@ function convertUnitToItemBase(reqQty, reqUnit, baseUnit) {
               </ScrollView>
             )}
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
