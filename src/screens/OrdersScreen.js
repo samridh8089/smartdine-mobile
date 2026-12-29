@@ -38,12 +38,12 @@ function CoinStatusBadge({ stage, isDelivery }) {
   }, [opacity]);
 
   const map = {
-    accepted: { label: 'Accepted', bg: '#4f46e5', ring: '#e0e7ff', check: false },
-    preparing: { label: 'Preparing', bg: '#d97706', ring: '#fef3c7', check: false },
-    ready: { label: 'Ready', bg: '#059669', ring: '#d1fae5', check: false },
-    served: { label: isDelivery ? 'Out for' : 'Served', sub: isDelivery ? 'Delivery' : null, bg: '#0d9488', ring: '#ccfbf1', check: true },
-    completed: { label: 'Completed', bg: '#334155', ring: '#e2e8f0', check: true },
-    cancelled: { label: 'Cancelled', bg: '#e11d48', ring: '#ffe4e6', check: false },
+    accepted: { label: 'Accepted', rim: '#4f46e5', text: '#3730a3', ring: '#e0e7ff', check: false },
+    preparing: { label: 'Preparing', rim: '#d97706', text: '#92400e', ring: '#fef3c7', check: false },
+    ready: { label: 'Ready', rim: '#059669', text: '#065f46', ring: '#d1fae5', check: false },
+    served: { label: isDelivery ? 'Out for' : 'Served', sub: isDelivery ? 'Delivery' : null, rim: '#0d9488', text: '#115e59', ring: '#ccfbf1', check: true },
+    completed: { label: 'Completed', rim: '#475569', text: '#1e293b', ring: '#e2e8f0', check: true },
+    cancelled: { label: 'Cancelled', rim: '#e11d48', text: '#9f1239', ring: '#ffe4e6', check: false },
   };
   const coin = map[String(stage || '').toLowerCase()];
   if (!coin) return null;
@@ -55,10 +55,10 @@ function CoinStatusBadge({ stage, isDelivery }) {
         { backgroundColor: coin.ring, opacity },
       ]}
     >
-      <View style={[styles.coinInner, { backgroundColor: coin.bg }]}>
-        {coin.check && <Ionicons name="checkmark" size={14} color="#ffffff" style={{ marginBottom: 1 }} />}
-        <Text style={styles.coinLabel}>{coin.label}</Text>
-        {coin.sub ? <Text style={styles.coinSub}>{coin.sub}</Text> : null}
+      <View style={[styles.coinInner, { borderColor: coin.rim }]}>
+        {coin.check && <Ionicons name="checkmark" size={14} color={coin.text} style={{ marginBottom: 1 }} />}
+        <Text style={[styles.coinLabel, { color: coin.text }]}>{coin.label}</Text>
+        {coin.sub ? <Text style={[styles.coinSub, { color: coin.text }]}>{coin.sub}</Text> : null}
       </View>
     </Animated.View>
   );
@@ -3210,20 +3210,22 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   coinInner: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 66,
+    height: 66,
+    borderRadius: 33,
+    backgroundColor: '#ffffff',
+    borderWidth: 4,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 4,
+    paddingHorizontal: 3,
     elevation: 2,
     shadowColor: '#000',
-    shadowOpacity: 0.16,
+    shadowOpacity: 0.12,
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 2 },
   },
-  coinLabel: { color: '#ffffff', fontSize: 10, fontWeight: '800', textAlign: 'center', letterSpacing: -0.2 },
-  coinSub: { color: '#ffffff', fontSize: 9, fontWeight: '700', textAlign: 'center', letterSpacing: -0.1 },
+  coinLabel: { fontSize: 9.5, fontWeight: '800', textAlign: 'center', letterSpacing: -0.2 },
+  coinSub: { fontSize: 8.5, fontWeight: '700', textAlign: 'center', letterSpacing: -0.1 },
   modalTitle: { fontSize: 20, fontWeight: '700', color: '#0f172a' },
   modalTime: { fontSize: 12, color: '#94a3b8', marginTop: 2 },
   sectionLabel: { fontSize: 11, fontWeight: '700', color: '#94a3b8', letterSpacing: 0.8, marginBottom: 8 },
