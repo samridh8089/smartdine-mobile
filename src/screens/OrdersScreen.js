@@ -4,7 +4,7 @@ import { useUiLanguage } from '../lib/uiCopy';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
   ActivityIndicator, ScrollView, RefreshControl, Platform,
-  Alert, TextInput, Modal, Vibration, Linking, Share, Clipboard, KeyboardAvoidingView,
+  Alert, TextInput, Modal, Vibration, Linking, Share, Clipboard, KeyboardAvoidingView, Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -22,6 +22,47 @@ import { fetchTableAssignments } from '../lib/tableAssignments';
 import { getTodayDateString, getDayRangeInTimezone } from '../lib/timestamp';
 import { mobileCache } from '../lib/mobileCache';
 import { GlidingTabPill } from '../components/SpringMotion';
+
+function CoinStatusBadge({ stage, isDelivery }) {
+  const opacity = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(opacity, { toValue: 0.5, duration: 1000, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 1, duration: 1000, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [opacity]);
+
+  const map = {
+    accepted: { label: 'Accepted', bg: '#4f46e5', ring: '#e0e7ff', check: false },
+    preparing: { label: 'Preparing', bg: '#d97706', ring: '#fef3c7', check: false },
+    ready: { label: 'Ready', bg: '#059669', ring: '#d1fae5', check: false },
+    served: { label: isDelivery ? 'Out for' : 'Served', sub: isDelivery ? 'Delivery' : null, bg: '#0d9488', ring: '#ccfbf1', check: true },
+    completed: { label: 'Completed', bg: '#334155', ring: '#e2e8f0', check: true },
+    cancelled: { label: 'Cancelled', bg: '#e11d48', ring: '#ffe4e6', check: false },
+  };
+  const coin = map[String(stage || '').toLowerCase()];
+  if (!coin) return null;
+
+  return (
+    <Animated.View
+      style={[
+        styles.coinOuter,
+        { backgroundColor: coin.ring, opacity },
+      ]}
+    >
+      <View style={[styles.coinInner, { backgroundColor: coin.bg }]}>
+        {coin.check && <Ionicons name="checkmark" size={14} color="#ffffff" style={{ marginBottom: 1 }} />}
+        <Text style={styles.coinLabel}>{coin.label}</Text>
+        {coin.sub ? <Text style={styles.coinSub}>{coin.sub}</Text> : null}
+      </View>
+    </Animated.View>
+  );
+}
 
 const ORDER_STATUSES = ['all', 'new', 'accepted', 'preparing', 'ready', 'served', 'completed', 'paid', 'cancelled'];
 const PENDING_OWNER_ORDERS_KEY = '@smartdine_owner_pending_orders';
@@ -1862,14 +1903,25 @@ export default function OrdersScreen({ route }) {
           <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
             <View style={styles.modalContent}>
               <View style={styles.modalHeader}>
-                <View>
+                <View style={{ flex: 1, paddingRight: 10 }}>
                   <Text style={styles.modalTitle}>
                     {selectedOrder.table_name || (selectedOrder.order_type === 'takeaway' ? 'Takeaway' : `Table ${selectedOrder.table_id || ''}`)}
                   </Text>
                   <Text style={styles.modalTime}>{timeAgo(selectedOrder.created_at)}</Text>
                 </View>
 
-                <TouchableOpacity onPress={() => setSelectedOrder(null)}>
+                {selectedOrder.status && String(selectedOrder.status).toLowerCase() !== 'new' && (
+                  <CoinStatusBadge
+                    stage={selectedOrder.status}
+                    isDelivery={
+                      String(selectedOrder.order_type || '').toLowerCase() === 'delivery' ||
+                      String(selectedOrder.takeaway_notes || '').includes('[DELIVERY]') ||
+                      String(selectedOrder.special_instructions || '').includes('[DELIVERY]')
+                    }
+                  />
+                )}
+
+                <TouchableOpacity onPress={() => setSelectedOrder(null)} style={{ marginLeft: 10, padding: 4 }}>
                   <Ionicons name="close" size={24} color="#64748b" />
                 </TouchableOpacity>
               </View>
@@ -3149,7 +3201,29 @@ const styles = StyleSheet.create({
   resolveBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 13 },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.5)', justifyContent: 'flex-end' },
   modalContent: { backgroundColor: '#ffffff', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20 },
-  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  coinOuter: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  coinInner: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOpacity: 0.16,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  coinLabel: { color: '#ffffff', fontSize: 10, fontWeight: '800', textAlign: 'center', letterSpacing: -0.2 },
+  coinSub: { color: '#ffffff', fontSize: 9, fontWeight: '700', textAlign: 'center', letterSpacing: -0.1 },
   modalTitle: { fontSize: 20, fontWeight: '700', color: '#0f172a' },
   modalTime: { fontSize: 12, color: '#94a3b8', marginTop: 2 },
   sectionLabel: { fontSize: 11, fontWeight: '700', color: '#94a3b8', letterSpacing: 0.8, marginBottom: 8 },
