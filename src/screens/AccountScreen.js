@@ -4,10 +4,10 @@ import { useUiLanguage } from '../lib/uiCopy';
 import {
   View, Text, StyleSheet, TouchableOpacity, Alert,
   ActivityIndicator, Modal, TextInput, ScrollView, Linking,
-  Platform, AppState, Switch,
+  Platform, AppState, Switch, KeyboardAvoidingView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
 import { fetchWithAuth, setActiveOutletId } from '../lib/apiClient';
@@ -697,7 +697,7 @@ export default function AccountScreen({ route }) {
               onPress={() => navigation.navigate('TableAssignment', { profile })}
             >
               <View style={styles.menuIconBg}>
-                <MaterialCommunityIcons name="table-chair" size={20} color={COLORS.primary} />
+                <Ionicons name="grid-outline" size={20} color={COLORS.primary} />
               </View>
               <View style={{ flex: 1, marginLeft: 12 }}>
                 <Text style={styles.menuItemText}>{t('tableAssignments')}</Text>
@@ -742,7 +742,7 @@ export default function AccountScreen({ route }) {
               onPress={() => navigation.navigate('Inventory', { profile })}
             >
               <View style={[styles.menuIconBg, { backgroundColor: '#fffbeb' }]}>
-                <MaterialCommunityIcons name="package-variant-closed" size={20} color="#b45309" />
+                <Ionicons name="cube-outline" size={20} color="#b45309" />
               </View>
               <View style={{ flex: 1, marginLeft: 12 }}>
                 <Text style={styles.menuItemText}>{t('inventoryRecipes')}</Text>
@@ -1030,8 +1030,9 @@ export default function AccountScreen({ route }) {
         animationType="fade"
         onRequestClose={() => setChangePassVisible(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { maxHeight: '85%' }]}>
+          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             <Text style={styles.modalTitle}>Change Password</Text>
             <Text style={styles.modalSub}>Enter your new secure password below.</Text>
 
@@ -1052,8 +1053,8 @@ export default function AccountScreen({ route }) {
               value={confirmPassword}
               onChangeText={setConfirmPassword}
             />
-
-            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
+          </ScrollView>
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#e2e8f0' }}>
               <TouchableOpacity
                 onPress={() => setChangePassVisible(false)}
                 style={styles.cancelBtn}
@@ -1073,7 +1074,7 @@ export default function AccountScreen({ route }) {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Audit Logs Modal */}
@@ -1158,8 +1159,9 @@ export default function AccountScreen({ route }) {
         animationType="fade"
         onRequestClose={() => setSettingsModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { maxHeight: '85%' }]}>
+          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             <Text style={styles.modalTitle}>Restaurant Settings</Text>
             <Text style={styles.modalSub}>Update restaurant profile and billing defaults</Text>
 
@@ -1200,8 +1202,8 @@ export default function AccountScreen({ route }) {
                 thumbColor="#ffffff"
               />
             </View>
-
-            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
+          </ScrollView>
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#e2e8f0' }}>
               <TouchableOpacity onPress={() => setSettingsModalVisible(false)} style={styles.cancelBtn}>
                 <Text style={styles.cancelBtnText}>Cancel</Text>
               </TouchableOpacity>
@@ -1218,7 +1220,7 @@ export default function AccountScreen({ route }) {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
       {/* Customer Reward Mode & Trap Game Modal (Owner Only) */}
       <Modal
@@ -1227,7 +1229,7 @@ export default function AccountScreen({ route }) {
         animationType="fade"
         onRequestClose={() => setRewardModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={[styles.modalCard, { maxHeight: '88%', maxWidth: 440 }]}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
               <Text style={styles.modalTitle}>Offers, Coupons &amp; Rewards</Text>
@@ -1240,7 +1242,7 @@ export default function AccountScreen({ route }) {
             {loadingRewardConfig ? (
               <ActivityIndicator color={COLORS.primary} size="large" style={{ marginVertical: 28 }} />
             ) : (
-              <ScrollView style={{ maxHeight: 430 }} showsVerticalScrollIndicator={false}>
+              <ScrollView style={{ maxHeight: 430 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
                 <Text style={styles.fieldLabel}>REWARD MODE</Text>
                 <View style={{ flexDirection: 'row', gap: 6, marginBottom: 12 }}>
                   {[
@@ -1685,7 +1687,7 @@ export default function AccountScreen({ route }) {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Thermal Printer Settings Modal */}
@@ -1910,11 +1912,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: '#f1f5f9',
-    elevation: 2,
+    borderColor: '#e2e8f0',
+    elevation: 1,
     shadowColor: '#000',
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
+    shadowOpacity: 0.03,
+    shadowRadius: 6,
   },
   avatarCircle: {
     width: 72,
@@ -1971,7 +1973,7 @@ const styles = StyleSheet.create({
     padding: 16,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: '#f1f5f9',
+    borderColor: '#e2e8f0',
   },
   sectionTitle: {
     fontSize: 10,
@@ -1983,9 +1985,9 @@ const styles = StyleSheet.create({
   menuItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
+    paddingVertical: 11,
     borderBottomWidth: 1,
-    borderBottomColor: '#f8fafc',
+    borderBottomColor: '#f1f5f9',
   },
   menuIconBg: {
     width: 38,

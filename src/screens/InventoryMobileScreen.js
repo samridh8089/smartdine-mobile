@@ -2867,17 +2867,20 @@ export default function InventoryMobileScreen({ route, navigation }) {
                       </Text>
                     </View>
                   ))}
-
-                  <TouchableOpacity
-                    style={styles.aiApplyBtn}
-                    onPress={handleApplyAiRecipe}
-                  >
-                    <Ionicons name="checkmark-circle" size={16} color="#ffffff" />
-                    <Text style={styles.aiApplyBtnText}>Apply to Recipe Editor</Text>
-                  </TouchableOpacity>
                 </View>
               )}
             </ScrollView>
+            {aiDraftRecipe && (
+              <View style={{ borderTopWidth: 1, borderTopColor: '#e2e8f0', paddingTop: 10 }}>
+                <TouchableOpacity
+                  style={[styles.aiApplyBtn, { marginTop: 0 }]}
+                  onPress={handleApplyAiRecipe}
+                >
+                  <Ionicons name="checkmark-circle" size={16} color="#ffffff" />
+                  <Text style={styles.aiApplyBtnText}>Apply to Recipe Editor</Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
         </KeyboardAvoidingView>
       </Modal>
