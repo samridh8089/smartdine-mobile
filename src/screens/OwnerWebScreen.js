@@ -104,6 +104,49 @@ export default function OwnerWebScreen({ navigation, route }) {
       const data = JSON.parse(event.nativeEvent.data);
       if (data?.type === 'SIGN_OUT') {
         await handleSignOutAndReset();
+      } else if (data?.type === 'PRINT_THERMAL') {
+        try {
+          const escposBase64 = String(data.escposBase64 || '').trim();
+          if (escposBase64) {
+            const rawbtUri = `rawbt:base64,${escposBase64}`;
+            const canRawbt = await Linking.canOpenURL(rawbtUri).catch(() => false);
+            if (canRawbt) {
+              await Linking.openURL(rawbtUri);
+              return;
+            }
+          }
+
+          const htmlContent = String(data.html || '');
+          const plainText = String(data.plainText || '');
+          const safeName = String(data.filename || `${data.kind || 'print'}_${Date.now()}.html`).replace(/[^a-zA-Z0-9._-]/g, '_');
+          if (htmlContent && (await Sharing.isAvailableAsync().catch(() => false))) {
+            const fileUri = `${FileSystem.cacheDirectory}${safeName}`;
+            await FileSystem.writeAsStringAsync(fileUri, htmlContent, {
+              encoding: FileSystem.EncodingType.UTF8,
+            });
+            await Sharing.shareAsync(fileUri, {
+              mimeType: 'text/html',
+              dialogTitle: data.title || safeName,
+            });
+            return;
+          }
+
+          if (plainText) {
+            await Share.share({
+              title: data.title || 'CleverOps Print',
+              message: plainText,
+            });
+            return;
+          }
+
+          Alert.alert(
+            'Printer Notice',
+            'Install RawBT Print Service for 1-tap thermal printing, or share/open in Chrome to print.'
+          );
+        } catch (printErr) {
+          console.log('[OwnerWebScreen] thermal print error:', printErr?.message);
+          Alert.alert('Print Error', printErr?.message || 'Could not open print or share dialog.');
+        }
       } else if (data?.type === 'SHARE_FILE' || data?.type === 'DOWNLOAD_FILE') {
         try {
           const rawStr = String(data.base64 || '');
@@ -178,8 +221,21 @@ export default function OwnerWebScreen({ navigation, route }) {
           }
           if (request.url.startsWith('intent://')) {
             try {
-              const cleaned = request.url.replace(/^intent:\/\//, 'https://').split('#Intent;')[0];
-              Linking.openURL(cleaned).catch(() => {});
+              const parts = request.url.split('#Intent;');
+              const rawPath = parts[0].replace(/^intent:\/\//, '');
+              const meta = parts[1] || '';
+              const schemeMatch = meta.match(/(?:^|;)scheme=([^;]+)/);
+              const fallbackMatch = meta.match(/(?:^|;)S\.browser_fallback_url=([^;]+)/);
+              const pkgMatch = meta.match(/(?:^|;)package=([^;]+)/);
+              const targetScheme = schemeMatch ? decodeURIComponent(schemeMatch[1]) : 'https';
+              const targetUrl = rawPath ? `${targetScheme}://${rawPath}` : `${targetScheme}://`;
+              const fallbackUrl = fallbackMatch
+                ? decodeURIComponent(fallbackMatch[1])
+                : (pkgMatch ? `https://play.google.com/store/apps/details?id=${pkgMatch[1]}` : '');
+              Linking.openURL(targetUrl)
+                .catch(() => (rawPath && targetScheme !== 'https' ? Linking.openURL(`${targetScheme}://`) : Promise.reject()))
+                .catch(() => (fallbackUrl ? Linking.openURL(fallbackUrl) : Promise.reject()))
+                .catch(() => {});
             } catch (_) {}
             return false;
           }
