@@ -82,7 +82,8 @@
       ],
       "expo-updates",
       "expo-font",
-      "expo-asset"
+      "expo-asset",
+      "./plugins/withAppQueries"
     ],
     "web": {
       "favicon": "./assets/favicon.png"

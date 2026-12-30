@@ -479,6 +479,18 @@ export default function OrdersScreen({ route }) {
     return copied;
   }, []);
 
+  const callMobileNumber = useCallback((rawPhone) => {
+    const digits = String(rawPhone || '').replace(/\D/g, '');
+    const dial = digits.length >= 10 ? `+91${digits.slice(-10)}` : digits;
+    if (!dial || dial.length < 7) {
+      Alert.alert('Invalid Phone', 'Valid phone number is not available on this order.');
+      return;
+    }
+    Linking.openURL(`tel:${dial}`).catch(() => {
+      Alert.alert('Cannot Call', 'Phone dialer could not be opened on this device.');
+    });
+  }, []);
+
   const handleCopyAndOpenRapido = useCallback(async (order) => {
     const details = getMobileRapidoDetails(order);
     const copyText = details.addr || details.formatted;
@@ -498,11 +510,14 @@ export default function OrdersScreen({ route }) {
       ? 'https://apps.apple.com/in/app/id1198464606'
       : 'https://play.google.com/store/apps/details?id=com.rapido.passenger';
     Linking.openURL('rapido://home_c2c_local?af_deeplink=true&af_dp=rapido%3A%2F%2Fhome_c2c_local')
+      .catch(() => Linking.openURL('rapido://'))
       .catch(() => Linking.openURL('https://m.rapido.cc/Ewte/s9iw5nym'))
       .catch(() => (Platform.OS === 'android'
         ? Linking.openURL('market://details?id=com.rapido.passenger').catch(() => Linking.openURL(storeFallback))
         : Linking.openURL(storeFallback)))
-      .catch(() => {});
+      .catch(() => {
+        Alert.alert('Rapido Not Opened', 'Please open the Rapido app manually and paste the copied drop address.');
+      });
     if (copied) {
       Alert.alert('Address Copied', 'Drop address copied! Paste in Rapido Drop box, then enter fare below.');
     }
@@ -1908,6 +1923,17 @@ export default function OrdersScreen({ route }) {
                     {selectedOrder.table_name || (selectedOrder.order_type === 'takeaway' ? 'Takeaway' : `Table ${selectedOrder.table_id || ''}`)}
                   </Text>
                   <Text style={styles.modalTime}>{timeAgo(selectedOrder.created_at)}</Text>
+                  {Boolean(getMobileRapidoDetails(selectedOrder).custPhone) && (
+                    <TouchableOpacity
+                      onPress={() => callMobileNumber(getMobileRapidoDetails(selectedOrder).custPhone)}
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', marginTop: 6, backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#a7f3d0', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 }}
+                    >
+                      <Ionicons name="call" size={12} color="#047857" />
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#047857' }}>
+                        Call {getMobileRapidoDetails(selectedOrder).custPhone}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
 
                 {selectedOrder.status && String(selectedOrder.status).toLowerCase() !== 'new' && (
@@ -2456,12 +2482,20 @@ export default function OrdersScreen({ route }) {
                                   <Text selectable style={{ flex: 1, fontSize: 11, color: '#334155' }}>
                                     Mobile: {getMobileRapidoDetails(selectedOrder).custPhone}
                                   </Text>
-                                  <TouchableOpacity
-                                    onPress={() => copyMobileField(getMobileRapidoDetails(selectedOrder).custPhone, 'Phone')}
-                                    style={{ backgroundColor: '#fff', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4 }}
-                                  >
-                                    <Text style={{ fontSize: 10, fontWeight: '700', color: '#0f172a' }}>Copy Phone</Text>
-                                  </TouchableOpacity>
+                                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                    <TouchableOpacity
+                                      onPress={() => callMobileNumber(getMobileRapidoDetails(selectedOrder).custPhone)}
+                                      style={{ backgroundColor: '#059669', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4 }}
+                                    >
+                                      <Text style={{ fontSize: 10, fontWeight: '700', color: '#ffffff' }}>Call</Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                      onPress={() => copyMobileField(getMobileRapidoDetails(selectedOrder).custPhone, 'Phone')}
+                                      style={{ backgroundColor: '#fff', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4 }}
+                                    >
+                                      <Text style={{ fontSize: 10, fontWeight: '700', color: '#0f172a' }}>Copy Phone</Text>
+                                    </TouchableOpacity>
+                                  </View>
                                 </View>
                               )}
                             </View>
