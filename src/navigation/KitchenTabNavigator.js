@@ -10,6 +10,7 @@ import AttendanceMobileScreen from '../screens/AttendanceMobileScreen';
 import AccountScreen from '../screens/AccountScreen';
 import { COLORS, FONTS } from '../lib/theme';
 import { withScreenErrorBoundary } from '../components/ScreenErrorBoundary';
+import { usePendingOrdersCount } from '../lib/usePendingOrdersCount';
 
 const SafeKitchenScreen = withScreenErrorBoundary(KitchenScreen, 'KitchenKDS');
 const SafeMenuMobileScreen = withScreenErrorBoundary(MenuMobileScreen, 'KitchenMenu');
@@ -21,6 +22,8 @@ const Tab = createBottomTabNavigator();
 
 export default function KitchenTabNavigator({ route }) {
   const profile = route?.params?.profile ?? {};
+  const { newCount, activeCount } = usePendingOrdersCount(profile?.restaurant_id);
+  const badgeStyle = { backgroundColor: newCount > 0 ? '#e11d48' : '#059669', color: '#ffffff', fontSize: 10, fontWeight: '800' };
   const insets = useSafeAreaInsets();
   const bottomInset = Math.max(insets.bottom, Platform.OS === 'android' ? 14 : 0);
 
@@ -51,6 +54,8 @@ export default function KitchenTabNavigator({ route }) {
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Kitchen',
+          tabBarBadge: activeCount > 0 ? activeCount : undefined,
+          tabBarBadgeStyle: badgeStyle,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="flame-outline" size={size} color={color} />
           ),

@@ -17,6 +17,7 @@ import OrdersScreen from '../screens/OrdersScreen';
 import ReportsScreen from '../screens/ReportsScreen';
 import DirectCustomerScreen from '../screens/DirectCustomerScreen';
 import { withScreenErrorBoundary } from '../components/ScreenErrorBoundary';
+import { usePendingOrdersCount } from '../lib/usePendingOrdersCount';
 
 const SafeDashboardScreen = withScreenErrorBoundary(DashboardScreen, 'ManagerOverview');
 const SafeKitchenScreen = withScreenErrorBoundary(KitchenScreen, 'ManagerKDS');
@@ -62,6 +63,8 @@ function ManagerOpsStack({ route }) {
 
 export default function ManagerTabNavigator({ route }) {
   const profile = route?.params?.profile || {};
+  const { newCount, activeCount } = usePendingOrdersCount(profile?.restaurant_id);
+  const badgeStyle = { backgroundColor: newCount > 0 ? '#e11d48' : '#059669', color: '#ffffff', fontSize: 10, fontWeight: '800' };
 
   return (
     <Tab.Navigator
@@ -99,6 +102,8 @@ export default function ManagerTabNavigator({ route }) {
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Kitchen KDS',
+          tabBarBadge: activeCount > 0 ? activeCount : undefined,
+          tabBarBadgeStyle: badgeStyle,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="flame-outline" size={size} color={color} />
           ),
@@ -110,6 +115,8 @@ export default function ManagerTabNavigator({ route }) {
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Live Orders',
+          tabBarBadge: activeCount > 0 ? activeCount : undefined,
+          tabBarBadgeStyle: badgeStyle,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="receipt-outline" size={size} color={color} />
           ),

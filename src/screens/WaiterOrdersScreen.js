@@ -211,7 +211,7 @@ export default function WaiterOrdersScreen({ route }) {
         if (item.type === 'mark_served') {
           const now = new Date().toISOString();
           await supabase.from('orders').update({ status: 'served', updated_at: now }).eq('id', item.orderId);
-          await supabase.from('order_batches').update({ status: 'served', served_at: now }).eq('order_id', item.orderId).neq('status', 'cancelled');
+          await supabase.from('order_batches').update({ status: 'served', served_at: now }).eq('order_id', item.orderId).in('status', ['preparing', 'ready']);
         }
       } catch (err) {
         console.log('[WaiterOrders] Failed retrying action:', err?.message);

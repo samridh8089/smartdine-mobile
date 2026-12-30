@@ -1,0 +1,77 @@
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { AppState } from 'react-native';
+import { supabase } from './supabase';
+
+const ACTIVE_STATUSES = ['new', 'accepted', 'preparing', 'ready'];
+
+function isAggregatorLike(row) {
+  const blob = `${row?.takeaway_notes || ''} ${row?.special_instructions || ''}`.toUpperCase();
+  return blob.includes('[SWIGGY]') || blob.includes('[ZOMATO]') || blob.includes('[AGGREGATOR:');
+}
+
+/**
+ * Live pending order count shared across all mobile tab navigators.
+ * Excludes Swiggy/Zomato silent sales entries and updates via Supabase realtime + foreground refresh.
+ */
+export function usePendingOrdersCount(restaurantId) {
+  const [counts, setCounts] = useState({ newCount: 0, activeCount: 0 });
+  const timerRef = useRef(null);
+
+  const fetchCounts = useCallback(async () => {
+    if (!restaurantId) return;
+    try {
+      const sinceIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      const { data, error } = await supabase
+        .from('orders')
+        .select('id, status, takeaway_notes, special_instructions')
+        .eq('restaurant_id', restaurantId)
+        .in('status', ACTIVE_STATUSES)
+        .gte('created_at', sinceIso)
+        .limit(200);
+      if (error || !Array.isArray(data)) return;
+      const liveRows = data.filter((r) => !isAggregatorLike(r));
+      const newCount = liveRows.filter((r) => r.status === 'new').length;
+      setCounts({ newCount, activeCount: liveRows.length });
+    } catch {}
+  }, [restaurantId]);
+
+  const scheduleFetch = useCallback(() => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      void fetchCounts();
+    }, 350);
+  }, [fetchCounts]);
+
+  useEffect(() => {
+    if (!restaurantId) return;
+    void fetchCounts();
+
+    const channel = supabase
+      .channel(`mobile_pending_count_${restaurantId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'orders', filter: `restaurant_id=eq.${restaurantId}` },
+        scheduleFetch
+      )
+      .on('broadcast', { event: 'new-order' }, scheduleFetch)
+      .on('broadcast', { event: 'order-status-updated' }, scheduleFetch)
+      .subscribe();
+
+    const appSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') void fetchCounts();
+    });
+
+    const interval = setInterval(() => {
+      void fetchCounts();
+    }, 25000);
+
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+      clearInterval(interval);
+      appSub?.remove?.();
+      supabase.removeChannel(channel);
+    };
+  }, [restaurantId, fetchCounts, scheduleFetch]);
+
+  return counts;
+}

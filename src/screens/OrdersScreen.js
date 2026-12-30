@@ -700,12 +700,17 @@ export default function OrdersScreen({ route }) {
           if (item.newStatus === 'completed') updates.payment_status = 'paid';
           await supabase.from('orders').update(updates).eq('id', item.orderId);
           if (['accepted', 'preparing', 'ready', 'served', 'completed'].includes(item.newStatus)) {
-            const batchUpdates = { status: item.newStatus, updated_at: now };
+            const batchUpdates = { status: item.newStatus === 'completed' ? 'served' : item.newStatus, updated_at: now };
             if (item.newStatus === 'accepted') batchUpdates.accepted_at = now;
             if (item.newStatus === 'preparing') batchUpdates.preparing_at = now;
             if (item.newStatus === 'ready') batchUpdates.ready_at = now;
             if (item.newStatus === 'served' || item.newStatus === 'completed') batchUpdates.served_at = now;
-            await supabase.from('order_batches').update(batchUpdates).eq('order_id', item.orderId).neq('status', 'cancelled');
+            const q = supabase.from('order_batches').update(batchUpdates).eq('order_id', item.orderId);
+            if (item.newStatus === 'served') {
+              await q.in('status', ['preparing', 'ready']);
+            } else {
+              await q.neq('status', 'cancelled');
+            }
           }
         } else if (item.type === 'cancel_order') {
           const now = new Date().toISOString();
@@ -982,19 +987,26 @@ export default function OrdersScreen({ route }) {
       timestamp: Date.now()
     });
 
+    const shouldAdvanceBatchOptimistically = (b) => {
+      if (!b || b.status === 'cancelled') return false;
+      if ((optimisticTargetStatus === 'served' || optimisticTargetStatus === 'completed') && (b.status === 'new' || b.status === 'accepted')) {
+        return false;
+      }
+      return true;
+    };
     if (selectedOrder?.id === orderId) {
       setSelectedOrder(prev => prev ? {
         ...prev,
         status: optimisticTargetStatus,
-        order_batches: (prev.order_batches || []).map(b => b.status === 'cancelled' ? b : { ...b, status: optimisticTargetStatus }),
-        batches: (prev.batches || []).map(b => b.status === 'cancelled' ? b : { ...b, status: optimisticTargetStatus }),
+        order_batches: (prev.order_batches || []).map(b => shouldAdvanceBatchOptimistically(b) ? { ...b, status: optimisticTargetStatus === 'completed' ? 'served' : optimisticTargetStatus } : b),
+        batches: (prev.batches || []).map(b => shouldAdvanceBatchOptimistically(b) ? { ...b, status: optimisticTargetStatus === 'completed' ? 'served' : optimisticTargetStatus } : b),
       } : null);
     }
     setOrders(prev => prev.map(o => o.id === orderId ? {
       ...o,
       status: optimisticTargetStatus,
-      order_batches: (o.order_batches || []).map(b => b.status === 'cancelled' ? b : { ...b, status: optimisticTargetStatus }),
-      batches: (o.batches || []).map(b => b.status === 'cancelled' ? b : { ...b, status: optimisticTargetStatus }),
+      order_batches: (o.order_batches || []).map(b => shouldAdvanceBatchOptimistically(b) ? { ...b, status: optimisticTargetStatus === 'completed' ? 'served' : optimisticTargetStatus } : b),
+      batches: (o.batches || []).map(b => shouldAdvanceBatchOptimistically(b) ? { ...b, status: optimisticTargetStatus === 'completed' ? 'served' : optimisticTargetStatus } : b),
     } : o));
 
     // 2. Background worker to sync authoritative backend & database

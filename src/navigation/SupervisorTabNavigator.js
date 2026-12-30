@@ -13,6 +13,7 @@ import TableAssignmentScreen from '../screens/TableAssignmentScreen';
 import InventoryMobileScreen from '../screens/InventoryMobileScreen';
 import AccountScreen from '../screens/AccountScreen';
 import { withScreenErrorBoundary } from '../components/ScreenErrorBoundary';
+import { usePendingOrdersCount } from '../lib/usePendingOrdersCount';
 
 const SafeKitchenScreen = withScreenErrorBoundary(KitchenScreen, 'SupervisorKDS');
 const SafeMenuMobileScreen = withScreenErrorBoundary(MenuMobileScreen, 'SupervisorMenu');
@@ -37,6 +38,8 @@ function WaiterSupervisorStack({ route }) {
 
 export default function SupervisorTabNavigator({ route }) {
   const profile = route?.params?.profile || {};
+  const { newCount, activeCount } = usePendingOrdersCount(profile?.restaurant_id);
+  const badgeStyle = { backgroundColor: newCount > 0 ? '#e11d48' : '#059669', color: '#ffffff', fontSize: 10, fontWeight: '800' };
   const department = (profile.department || '').toLowerCase().trim();
 
   // If department is Kitchen Supervisor
@@ -66,6 +69,8 @@ export default function SupervisorTabNavigator({ route }) {
           initialParams={{ profile }}
           options={{
             tabBarLabel: 'Kitchen KDS',
+            tabBarBadge: activeCount > 0 ? activeCount : undefined,
+            tabBarBadgeStyle: badgeStyle,
             tabBarIcon: ({ color, size }) => (
               <Ionicons name="flame-outline" size={size} color={color} />
             ),
@@ -145,6 +150,8 @@ export default function SupervisorTabNavigator({ route }) {
         initialParams={{ profile }}
         options={{
           tabBarLabel: 'Live Orders',
+          tabBarBadge: activeCount > 0 ? activeCount : undefined,
+          tabBarBadgeStyle: badgeStyle,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="restaurant-outline" size={size} color={color} />
           ),

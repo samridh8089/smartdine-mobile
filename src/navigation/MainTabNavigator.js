@@ -10,6 +10,7 @@ import ReportsScreen from '../screens/ReportsScreen';
 import AccountScreen from '../screens/AccountScreen';
 import { COLORS, FONTS } from '../lib/theme';
 import { withScreenErrorBoundary } from '../components/ScreenErrorBoundary';
+import { usePendingOrdersCount } from '../lib/usePendingOrdersCount';
 
 const SafeDashboardScreen = withScreenErrorBoundary(DashboardScreen, 'OwnerOverview');
 const SafeOrdersScreen = withScreenErrorBoundary(OrdersScreen, 'OwnerOrders');
@@ -124,6 +125,8 @@ const styles = StyleSheet.create({
 
 export default function MainTabNavigator({ route }) {
   const profile = route?.params?.profile ?? {};
+  const { newCount, activeCount } = usePendingOrdersCount(profile?.restaurant_id);
+  const badgeStyle = { backgroundColor: newCount > 0 ? '#e11d48' : '#059669', color: '#ffffff', fontSize: 10, fontWeight: '800' };
 
   return (
     <Tab.Navigator
@@ -160,7 +163,11 @@ export default function MainTabNavigator({ route }) {
         name="Orders"
         component={SafeOrdersScreen}
         initialParams={{ profile }}
-        options={{ tabBarLabel: 'Orders' }}
+        options={{
+          tabBarLabel: 'Orders',
+          tabBarBadge: activeCount > 0 ? activeCount : undefined,
+          tabBarBadgeStyle: badgeStyle,
+        }}
       />
       <Tab.Screen
         name="Punch"
@@ -172,7 +179,11 @@ export default function MainTabNavigator({ route }) {
         name="Kitchen"
         component={SafeKitchenScreen}
         initialParams={{ profile }}
-        options={{ tabBarLabel: 'Kitchen' }}
+        options={{
+          tabBarLabel: 'Kitchen',
+          tabBarBadge: activeCount > 0 ? activeCount : undefined,
+          tabBarBadgeStyle: badgeStyle,
+        }}
       />
       <Tab.Screen
         name="Reports"
