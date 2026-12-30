@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Platform } from 'react-native';
+import { Animated, Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import WaiterOrdersScreen from '../screens/WaiterOrdersScreen';
@@ -20,10 +20,51 @@ const SafeAccountScreen = withScreenErrorBoundary(AccountScreen, 'WaiterAccount'
 
 const Tab = createBottomTabNavigator();
 
+function BlinkingTabIcon({ name, size, color, activeBlink, dotColor }) {
+  const pulse = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (!activeBlink) {
+      pulse.setValue(1);
+      return;
+    }
+    const anim = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 0.25, duration: 480, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1, duration: 480, useNativeDriver: true }),
+      ])
+    );
+    anim.start();
+    return () => anim.stop();
+  }, [activeBlink, pulse]);
+
+  return (
+    <View style={{ alignItems: 'center', justifyContent: 'center' }}>
+      <Ionicons name={name} size={size} color={activeBlink ? dotColor : color} />
+      {activeBlink && (
+        <Animated.View
+          style={{
+            position: 'absolute',
+            top: -3,
+            left: -5,
+            width: 9,
+            height: 9,
+            borderRadius: 5,
+            backgroundColor: dotColor,
+            opacity: pulse,
+          }}
+        />
+      )}
+    </View>
+  );
+}
+
 export default function WaiterTabNavigator({ route }) {
   const profile = route?.params?.profile ?? {};
-  const { newCount, activeCount } = usePendingOrdersCount(profile?.restaurant_id);
-  const badgeStyle = { backgroundColor: newCount > 0 ? '#e11d48' : '#059669', color: '#ffffff', fontSize: 10, fontWeight: '800' };
+  // Waiters must ONLY see Food Ready count on Delivery (emerald) and Guest Call count on Calls (red) — never new orders!
+  const { readyCount, pendingCallsCount } = usePendingOrdersCount(profile?.restaurant_id);
+  const readyBadgeStyle = { backgroundColor: '#059669', color: '#ffffff', fontSize: 10, fontWeight: '800' };
+  const callBadgeStyle = { backgroundColor: '#e11d48', color: '#ffffff', fontSize: 10, fontWeight: '800' };
   const insets = useSafeAreaInsets();
   const bottomInset = Math.max(insets.bottom, Platform.OS === 'android' ? 14 : 0);
 
@@ -53,11 +94,17 @@ export default function WaiterTabNavigator({ route }) {
         component={SafeWaiterOrdersScreen}
         initialParams={{ profile }}
         options={{
-          tabBarLabel: 'Delivery',
-          tabBarBadge: activeCount > 0 ? activeCount : undefined,
-          tabBarBadgeStyle: badgeStyle,
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="bicycle-outline" size={24} color={color} />
+          tabBarLabel: readyCount > 0 ? `Ready (${readyCount})` : 'Delivery',
+          tabBarBadge: readyCount > 0 ? readyCount : undefined,
+          tabBarBadgeStyle: readyBadgeStyle,
+          tabBarIcon: ({ color }) => (
+            <BlinkingTabIcon
+              name="bicycle-outline"
+              size={24}
+              color={color}
+              activeBlink={readyCount > 0}
+              dotColor="#059669"
+            />
           ),
         }}
       />
@@ -66,9 +113,17 @@ export default function WaiterTabNavigator({ route }) {
         component={SafeWaiterCallsScreen}
         initialParams={{ profile }}
         options={{
-          tabBarLabel: 'Calls',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="notifications-outline" size={22} color={color} />
+          tabBarLabel: pendingCallsCount > 0 ? `Calls (${pendingCallsCount})` : 'Calls',
+          tabBarBadge: pendingCallsCount > 0 ? pendingCallsCount : undefined,
+          tabBarBadgeStyle: callBadgeStyle,
+          tabBarIcon: ({ color }) => (
+            <BlinkingTabIcon
+              name="notifications-outline"
+              size={22}
+              color={color}
+              activeBlink={pendingCallsCount > 0}
+              dotColor="#e11d48"
+            />
           ),
         }}
       />

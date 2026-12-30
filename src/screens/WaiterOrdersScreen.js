@@ -2,7 +2,7 @@ import { getFormattedOrderId, mergeOptimisticOrders, shouldSkipDirectStatusFallb
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useUiLanguage } from '../lib/uiCopy';
 import {
-  View, Text, StyleSheet, FlatList, TouchableOpacity,
+  Animated, View, Text, StyleSheet, FlatList, TouchableOpacity,
   ActivityIndicator, RefreshControl, Platform, Alert, Vibration, ScrollView,
   Modal, TextInput, KeyboardAvoidingView,
 } from 'react-native';
@@ -19,6 +19,7 @@ import { COLORS, FONTS, RADIUS, SHADOWS, formatCurrency, timeAgo, getStatusColor
 import { mobileCache } from '../lib/mobileCache';
 
 import { getAssignedTableIdsForWaiter, fetchTableAssignments, fetchLiveTableStatus } from '../lib/tableAssignments';
+import { usePendingOrdersCount } from '../lib/usePendingOrdersCount';
 
 const PENDING_ORDERS_STORAGE_KEY = '@smartdine_waiter_pending_orders';
 
@@ -71,6 +72,9 @@ export default function WaiterOrdersScreen({ route }) {
   const [guestModalVisible, setGuestModalVisible] = useState(false);
   const [newGuestCount, setNewGuestCount] = useState('2');
   const [actionProcessing, setActionProcessing] = useState(false);
+  const { pendingCallsCount } = usePendingOrdersCount(restaurantId);
+  const readyCountVal = orders.filter(o => o.status === 'ready').length;
+  const blinkAnim = useRef(new Animated.Value(1)).current;
 
   const knownReadyIds = useRef(new Set());
   const isInitialLoadDone = useRef(false);
@@ -121,6 +125,21 @@ export default function WaiterOrdersScreen({ route }) {
   useEffect(() => {
     loadAssignedTables();
   }, [loadAssignedTables]);
+
+  useEffect(() => {
+    if (readyCountVal <= 0 && pendingCallsCount <= 0) {
+      blinkAnim.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(blinkAnim, { toValue: 0.3, duration: 500, useNativeDriver: true }),
+        Animated.timing(blinkAnim, { toValue: 1, duration: 500, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [readyCountVal, pendingCallsCount, blinkAnim]);
 
   const loadOrders = useCallback(async () => {
     if (!restaurantId) { setLoading(false); setRefreshing(false); return; }
@@ -459,6 +478,34 @@ export default function WaiterOrdersScreen({ route }) {
           <Ionicons name="log-out-outline" size={18} color="#ef4444" />
         </TouchableOpacity>
       </View>
+
+      {/* Live Alert Reason Strip: Clearly separates Food Ready vs Guest Call */}
+      {(readyCount > 0 || pendingCallsCount > 0) && (
+        <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: '#f8fafc', borderBottomWidth: 1, borderBottomColor: '#e2e8f0' }}>
+          {readyCount > 0 && (
+            <TouchableOpacity
+              onPress={() => setTab('ready')}
+              style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#6ee7b7', borderRadius: 10, paddingVertical: 8, paddingHorizontal: 10 }}
+            >
+              <Animated.View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: '#059669', opacity: blinkAnim }} />
+              <Text style={{ fontSize: 11, fontWeight: '800', color: '#065f46' }} numberOfLines={1}>
+                FOOD READY ({readyCount})
+              </Text>
+            </TouchableOpacity>
+          )}
+          {pendingCallsCount > 0 && (
+            <TouchableOpacity
+              onPress={() => navigation.navigate('Calls')}
+              style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#fff1f2', borderWidth: 1, borderColor: '#fda4af', borderRadius: 10, paddingVertical: 8, paddingHorizontal: 10 }}
+            >
+              <Animated.View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: '#e11d48', opacity: blinkAnim }} />
+              <Text style={{ fontSize: 11, fontWeight: '800', color: '#9f1239' }} numberOfLines={1}>
+                GUEST CALL ({pendingCallsCount})
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
 
       {/* My Assigned Tables Section */}
       <View style={styles.assignedSectionWrapper}>

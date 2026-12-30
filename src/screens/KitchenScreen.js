@@ -1,5 +1,5 @@
 import { getFormattedOrderId, MOBILE_STATUS_RANK, shouldSkipDirectStatusFallback } from '../lib/orderUtils';
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useUiLanguage } from '../lib/uiCopy';
 import {
   AppState, View, Text, StyleSheet, ScrollView, TouchableOpacity,
@@ -69,6 +69,7 @@ export default function KitchenScreen({ route }) {
   const [isOffline, setIsOffline] = useState(false);
   const [pendingQueue, setPendingQueue] = useState([]);
   const [lastActionLog, setLastActionLog] = useState('');
+  const [dishReviews, setDishReviews] = useState([]);
 
   // ─── 2. useRef Declarations ───────────────────────────────────────────
   const knownNewIds = useRef(new Set());
@@ -81,8 +82,39 @@ export default function KitchenScreen({ route }) {
   const reloadTimerRef = useRef(null);
   const activeBatchOrderIdsRef = useRef(new Set());
   const inFlightBatchIdsRef = useRef(new Set());
+  const batchQueueRef = useRef(new Map());
   const loadSeqRef = useRef(0);
   const urgentColsSupportedRef = useRef(true);
+
+  const dishRatingMap = useMemo(() => {
+    const map = new Map();
+    const add = (key, rating) => {
+      if (!key) return;
+      const cur = map.get(key) || { sum: 0, count: 0, lowCount: 0 };
+      cur.sum += rating;
+      cur.count += 1;
+      if (rating <= 2) cur.lowCount += 1;
+      map.set(key, cur);
+    };
+    for (const r of dishReviews) {
+      if (!r || r.is_hidden) continue;
+      const rating = Number(r.rating) || 0;
+      if (rating < 1 || rating > 5) continue;
+      if (r.menu_item_id) add(`id:${r.menu_item_id}`, rating);
+      if (r.menu_item_name) add(`name:${String(r.menu_item_name).trim().toLowerCase()}`, rating);
+    }
+    return map;
+  }, [dishReviews]);
+
+  const getDishRatingInfo = useCallback((it) => {
+    const byId = it?.menu_item_id ? dishRatingMap.get(`id:${it.menu_item_id}`) : null;
+    const rawName = it?.menu_item_name || it?.name || it?.item_name || '';
+    const byName = rawName ? dishRatingMap.get(`name:${String(rawName).trim().toLowerCase()}`) : null;
+    const bucket = byId || byName;
+    if (!bucket || bucket.count === 0) return null;
+    const avg = Math.round((bucket.sum / bucket.count) * 10) / 10;
+    return { avg, count: bucket.count, isLow: avg < 3.5 || bucket.lowCount > 0 };
+  }, [dishRatingMap]);
 
   // ─── 3. useCallback Declarations ──────────────────────────────────────
   useEffect(() => {
@@ -203,6 +235,12 @@ export default function KitchenScreen({ route }) {
         preparingOrders: prepB,
         readyOrders: readyB
       });
+      fetchWithAuth(`/api/staff/reviews?restaurantId=${encodeURIComponent(restaurantId)}`)
+        .then(r => (r.ok ? r.json().catch(() => null) : null))
+        .then(json => {
+          if (Array.isArray(json?.reviews)) setDishReviews(json.reviews);
+        })
+        .catch(() => {});
 
       // Check for new orders to trigger bell (read via ref to keep subscription stable)
       let hasNew = false;
@@ -384,7 +422,8 @@ export default function KitchenScreen({ route }) {
 
   const updateBatchStatus = async (batch, newStatus) => {
     const targetId = batch.id;
-    if (!targetId || inFlightBatchIdsRef.current.has(targetId)) return;
+    const actionKey = `${targetId}:${newStatus}`;
+    if (!targetId || inFlightBatchIdsRef.current.has(actionKey)) return;
     if (newStatus !== 'cancelled') {
       const curRank = MOBILE_STATUS_RANK[batch.status] ?? -1;
       const nextRank = MOBILE_STATUS_RANK[newStatus] ?? -1;
@@ -393,8 +432,8 @@ export default function KitchenScreen({ route }) {
       }
     }
 
-    inFlightBatchIdsRef.current.add(targetId);
-    setActionLoading(prev => ({ ...prev, [targetId]: true }));
+    inFlightBatchIdsRef.current.add(actionKey);
+    setActionLoading(prev => ({ ...prev, [actionKey]: true }));
     stopAlarm('new_order');
     Vibration.cancel();
 
@@ -436,8 +475,9 @@ export default function KitchenScreen({ route }) {
 
     setLastActionLog(`[${newStatus.toUpperCase()}] Batch #${targetId.slice(0, 6)}`);
 
-    // 3. Fire-and-forget background worker to sync authoritative backend & database
-    (async () => {
+    // 3. Serialize per-batch transitions cleanly so Accept -> Start Cooking -> Ready execute in order with 0ms UI wait
+    const prevChain = batchQueueRef.current.get(targetId) || Promise.resolve();
+    const runTask = async () => {
       const updates = { status: newStatus, updated_at: nowIso };
       if (newStatus === 'accepted') { updates.accepted_by = staffName; updates.accepted_at = nowIso; }
       if (newStatus === 'preparing') { updates.preparing_by = staffName; updates.preparing_at = nowIso; }
@@ -461,7 +501,9 @@ export default function KitchenScreen({ route }) {
 
           if (res.ok && apiRes && (apiRes.success || apiRes.order || apiRes.batch)) {
             apiSuccess = true;
-            optimisticBatches.current.delete(targetId);
+            if (optimisticBatches.current.get(targetId)?.status === newStatus) {
+              optimisticBatches.current.delete(targetId);
+            }
             if (newStatus === 'accepted') {
               getMobilePrinterConfig()
                 .then((pCfg) => {
@@ -488,7 +530,9 @@ export default function KitchenScreen({ route }) {
             }
           } else if (shouldSkipDirectStatusFallback(res.status)) {
             skipDirectFallback = true;
-            optimisticBatches.current.delete(targetId);
+            if (optimisticBatches.current.get(targetId)?.status === newStatus) {
+              optimisticBatches.current.delete(targetId);
+            }
             console.log('[KitchenScreen] Authoritative 4xx status response; resyncing:', res.status, apiRes?.code || apiRes?.error);
             Alert.alert('Status Not Updated', apiRes?.message || apiRes?.error || `Server rejected status update (${res.status}). Refreshing...`);
             scheduleLoadOrders();
@@ -520,14 +564,16 @@ export default function KitchenScreen({ route }) {
           }
         }
       } finally {
-        inFlightBatchIdsRef.current.delete(targetId);
+        inFlightBatchIdsRef.current.delete(actionKey);
         setActionLoading(prev => {
           const next = { ...prev };
-          delete next[targetId];
+          delete next[actionKey];
           return next;
         });
       }
-    })();
+    };
+    const nextChain = prevChain.then(runTask, runTask);
+    batchQueueRef.current.set(targetId, nextChain);
   };
 
   const cancelBatch = async (targetOverride, reasonOverride) => {
@@ -679,7 +725,15 @@ export default function KitchenScreen({ route }) {
   const totalActive = newOrders.length + preparingOrders.length + readyOrders.length;
 
   const renderBatchCard = useCallback(({ item: batch }) => {
-    const isBusy = actionLoading[batch.id];
+    const nextActionStatus =
+      batch.status === 'new' || batch.status === 'pending'
+        ? 'accepted'
+        : batch.status === 'accepted'
+        ? 'preparing'
+        : batch.status === 'preparing'
+        ? 'ready'
+        : 'served';
+    const isBusy = Boolean(actionLoading[`${batch.id}:${nextActionStatus}`]);
     const order = batch.orders || {};
     const tableName = order.table_name || (order.order_type === 'takeaway' ? 'Takeaway' : `Table ${batch.table_id || ''}`);
     const items = Array.isArray(batch.order_items) && batch.order_items.length > 0
@@ -721,6 +775,28 @@ export default function KitchenScreen({ route }) {
               <View style={[styles.vegDot, { backgroundColor: it.is_veg === false ? '#ef4444' : '#22c55e' }]} />
               <Text style={styles.itemQty}>{it.quantity || 1}x</Text>
               <Text style={styles.itemName}>{it.menu_item_name || it.name || it.item_name || 'Item'}</Text>
+              {(() => {
+                const rInfo = getDishRatingInfo(it);
+                if (!rInfo) return null;
+                return (
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      backgroundColor: rInfo.isLow ? '#ffe4e6' : '#fef3c7',
+                      paddingHorizontal: 6,
+                      paddingVertical: 2,
+                      borderRadius: 999,
+                      marginLeft: 6,
+                    }}
+                  >
+                    <Ionicons name="star" size={10} color={rInfo.isLow ? '#be123c' : '#b45309'} style={{ marginRight: 2 }} />
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: rInfo.isLow ? '#be123c' : '#92400e' }}>
+                      {rInfo.avg.toFixed(1)} ({rInfo.count})
+                    </Text>
+                  </View>
+                );
+              })()}
               {it.notes ? (
                 <Text style={[
                   styles.itemNotes,
@@ -899,7 +975,7 @@ export default function KitchenScreen({ route }) {
         </View>
       </View>
     );
-  }, [actionLoading, activeTab, updateBatchStatus]);
+  }, [actionLoading, activeTab, updateBatchStatus, getDishRatingInfo]);
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useUiLanguage } from '../lib/uiCopy';
 import {
-  View, Text, StyleSheet, FlatList, TouchableOpacity,
+  Animated, View, Text, StyleSheet, FlatList, TouchableOpacity,
   ActivityIndicator, RefreshControl, Platform, Vibration, Alert,
   Modal, TextInput, KeyboardAvoidingView,
 } from 'react-native';
@@ -18,6 +18,7 @@ import { mobileCache } from '../lib/mobileCache';
 import { formatCustomerRequestDisplay } from '../lib/orderUtils';
 
 import { getAssignedTableIdsForWaiter, fetchTableAssignments } from '../lib/tableAssignments';
+import { usePendingOrdersCount } from '../lib/usePendingOrdersCount';
 
 const PENDING_CALLS_STORAGE_KEY = '@smartdine_waiter_pending_calls';
 const WAITER_DONE_NOTE_PRESETS = ['Served water', 'Delivered cutlery', 'Bill brought', 'Cleared table', 'Guest assisted'];
@@ -68,6 +69,9 @@ export default function WaiterCallsScreen({ route }) {
 
   const knownCallIds = useRef(new Set());
   const isInitialLoadDone = useRef(false);
+  const blinkAnim = useRef(new Animated.Value(1)).current;
+  const { readyCount } = usePendingOrdersCount(restaurantId);
+  const pendingCallsLocalCount = calls.filter(c => c.status === 'pending').length;
 
   const savePendingQueue = useCallback(async (queue) => {
     setPendingQueue(queue);
@@ -96,6 +100,21 @@ export default function WaiterCallsScreen({ route }) {
   useEffect(() => {
     loadAssignedTables();
   }, [loadAssignedTables]);
+
+  useEffect(() => {
+    if (readyCount <= 0 && pendingCallsLocalCount <= 0) {
+      blinkAnim.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(blinkAnim, { toValue: 0.3, duration: 500, useNativeDriver: true }),
+        Animated.timing(blinkAnim, { toValue: 1, duration: 500, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [readyCount, pendingCallsLocalCount, blinkAnim]);
 
   const loadCalls = useCallback(async () => {
     if (!restaurantId) { setLoading(false); setRefreshing(false); return; }
@@ -439,6 +458,34 @@ export default function WaiterCallsScreen({ route }) {
           <Ionicons name="log-out-outline" size={18} color="#ef4444" />
         </TouchableOpacity>
       </View>
+
+      {/* Live Alert Reason Strip: Clearly separates Guest Call vs Food Ready */}
+      {(pendingCount > 0 || readyCount > 0) && (
+        <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: '#f8fafc', borderBottomWidth: 1, borderBottomColor: '#e2e8f0' }}>
+          {pendingCount > 0 && (
+            <TouchableOpacity
+              onPress={() => setTabFilter('pending')}
+              style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#fff1f2', borderWidth: 1, borderColor: '#fda4af', borderRadius: 10, paddingVertical: 8, paddingHorizontal: 10 }}
+            >
+              <Animated.View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: '#e11d48', opacity: blinkAnim }} />
+              <Text style={{ fontSize: 11, fontWeight: '800', color: '#9f1239' }} numberOfLines={1}>
+                GUEST CALL ({pendingCount})
+              </Text>
+            </TouchableOpacity>
+          )}
+          {readyCount > 0 && (
+            <TouchableOpacity
+              onPress={() => navigation.navigate('Delivery')}
+              style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#6ee7b7', borderRadius: 10, paddingVertical: 8, paddingHorizontal: 10 }}
+            >
+              <Animated.View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: '#059669', opacity: blinkAnim }} />
+              <Text style={{ fontSize: 11, fontWeight: '800', color: '#065f46' }} numberOfLines={1}>
+                FOOD READY ({readyCount})
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
 
       {/* My Assigned Tables Banner */}
       <View style={styles.assignedTablesBar}>
