@@ -447,7 +447,7 @@ export default function KitchenScreen({ route }) {
       timestamp: Date.now()
     });
 
-    // 2. Instant 0ms Optimistic UI updates
+    // 2. Instant 0ms Optimistic UI updates + auto-switch tab so chef keeps seeing the active order
     if (newStatus === 'accepted' || newStatus === 'preparing') {
       const updated = {
         ...batch,
@@ -458,7 +458,8 @@ export default function KitchenScreen({ route }) {
         preparing_at: newStatus === 'preparing' ? nowIso : batch.preparing_at
       };
       setNewOrders(prev => prev.filter(b => b.id !== targetId));
-      setPreparingOrders(prev => [...prev.filter(b => b.id !== targetId), updated]);
+      setPreparingOrders(prev => [updated, ...prev.filter(b => b.id !== targetId)]);
+      if (newStatus === 'accepted') setActiveTab('preparing');
     } else if (newStatus === 'ready') {
       const updated = {
         ...batch,
@@ -467,7 +468,8 @@ export default function KitchenScreen({ route }) {
         ready_at: nowIso
       };
       setPreparingOrders(prev => prev.filter(b => b.id !== targetId));
-      setReadyOrders(prev => [...prev.filter(b => b.id !== targetId), updated]);
+      setReadyOrders(prev => [updated, ...prev.filter(b => b.id !== targetId)]);
+      setActiveTab('ready');
     } else if (newStatus === 'served' || newStatus === 'completed') {
       setReadyOrders(prev => prev.filter(b => b.id !== targetId));
       setPreparingOrders(prev => prev.filter(b => b.id !== targetId));

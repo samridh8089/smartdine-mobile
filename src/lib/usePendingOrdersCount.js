@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 import { supabase } from './supabase';
 
 const ACTIVE_STATUSES = ['new', 'accepted', 'preparing', 'ready'];
+let _pendingChannelSeq = 0;
 
 function isAggregatorLike(row) {
   const blob = `${row?.takeaway_notes || ''} ${row?.special_instructions || ''}`.toUpperCase();
@@ -61,21 +62,25 @@ export function usePendingOrdersCount(restaurantId) {
     if (!restaurantId) return;
     void fetchCounts();
 
-    const channel = supabase
-      .channel(`mobile_pending_count_${restaurantId}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'orders', filter: `restaurant_id=eq.${restaurantId}` },
-        scheduleFetch
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'customer_requests', filter: `restaurant_id=eq.${restaurantId}` },
-        scheduleFetch
-      )
-      .on('broadcast', { event: 'new-order' }, scheduleFetch)
-      .on('broadcast', { event: 'order-status-updated' }, scheduleFetch)
-      .subscribe();
+    let channel = null;
+    try {
+      const channelName = `mobile_pending_count_${restaurantId}_${++_pendingChannelSeq}`;
+      channel = supabase
+        .channel(channelName)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'orders', filter: `restaurant_id=eq.${restaurantId}` },
+          scheduleFetch
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'customer_requests', filter: `restaurant_id=eq.${restaurantId}` },
+          scheduleFetch
+        )
+        .on('broadcast', { event: 'new-order' }, scheduleFetch)
+        .on('broadcast', { event: 'order-status-updated' }, scheduleFetch)
+        .subscribe();
+    } catch {}
 
     const appSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') void fetchCounts();
@@ -89,7 +94,9 @@ export function usePendingOrdersCount(restaurantId) {
       if (timerRef.current) clearTimeout(timerRef.current);
       clearInterval(interval);
       appSub?.remove?.();
-      supabase.removeChannel(channel);
+      if (channel) {
+        try { supabase.removeChannel(channel); } catch {}
+      }
     };
   }, [restaurantId, fetchCounts, scheduleFetch]);
 
