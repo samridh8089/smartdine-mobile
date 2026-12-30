@@ -147,6 +147,7 @@ export default function OrdersScreen({ route }) {
   const [loading, setLoading] = useState(() => !cachedOrders);
   const [refreshing, setRefreshing] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
+  const [statusActionOrderId, setStatusActionOrderId] = useState(null);
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [aggUndoTarget, setAggUndoTarget] = useState(null);
@@ -977,6 +978,7 @@ export default function OrdersScreen({ route }) {
     }
 
     inFlightOrderActionsRef.current.add(orderId);
+    setStatusActionOrderId(orderId);
     // 1. Instant Optimistic UI Update (0ms perceived latency for staff / owner)
     const optimisticTargetStatus =
       newStatus === 'served' && willAutoCompleteOnServe(currentOrder)
@@ -1032,13 +1034,20 @@ export default function OrdersScreen({ route }) {
             apiSuccess = true;
             optimisticOrderUpdates.current.delete(orderId);
             if (apiRes.order) {
-              setOrders(prev => prev.map(o => o.id === orderId ? { ...o, ...apiRes.order } : o));
-              setSelectedOrder(prev => prev?.id === orderId ? { ...prev, ...apiRes.order } : prev);
+              const mergeFreshOrder = (o) => ({
+                ...o,
+                ...apiRes.order,
+                order_items: apiRes.order.order_items || apiRes.order.items || o.order_items,
+                order_batches: apiRes.order.order_batches || apiRes.order.batches || o.order_batches,
+              });
+              setOrders(prev => prev.map(o => o.id === orderId ? mergeFreshOrder(o) : o));
+              setSelectedOrder(prev => prev?.id === orderId ? mergeFreshOrder(prev) : prev);
             }
           } else if (shouldSkipDirectStatusFallback(res.status)) {
             skipDirectFallback = true;
             optimisticOrderUpdates.current.delete(orderId);
             console.log('[OrdersScreen] Authoritative 4xx status response; resyncing:', res.status, apiRes?.code || apiRes?.error);
+            Alert.alert('Status Not Updated', apiRes?.message || apiRes?.error || `Server rejected status update (${res.status}). Refreshing...`);
             scheduleLoadOrders();
           }
         } catch (apiErr) {
@@ -1083,6 +1092,7 @@ export default function OrdersScreen({ route }) {
         savePendingQueue([...pendingQueue, actionItem]);
       } finally {
         inFlightOrderActionsRef.current.delete(orderId);
+        setStatusActionOrderId(prev => (prev === orderId ? null : prev));
       }
     })();
   };
@@ -1464,22 +1474,30 @@ export default function OrdersScreen({ route }) {
 
         {s === 'preparing' && (
           <TouchableOpacity
-            style={[styles.btn, { backgroundColor: '#8b5cf6' }]}
-            disabled={actionLoading}
+            style={[styles.btn, { backgroundColor: '#8b5cf6', opacity: statusActionOrderId === order.id ? 0.65 : 1 }]}
+            disabled={actionLoading || statusActionOrderId === order.id}
             onPress={() => updateOrderStatus(order.id, 'ready')}
           >
-            <Ionicons name="alarm-outline" size={18} color="#fff" style={{ marginRight: 6 }} />
-            <Text style={styles.btnText}>Mark Ready</Text>
+            {statusActionOrderId === order.id ? (
+              <ActivityIndicator size="small" color="#fff" style={{ marginRight: 6 }} />
+            ) : (
+              <Ionicons name="alarm-outline" size={18} color="#fff" style={{ marginRight: 6 }} />
+            )}
+            <Text style={styles.btnText}>{statusActionOrderId === order.id ? 'Updating...' : 'Mark Ready'}</Text>
           </TouchableOpacity>
         )}
 
         {s === 'ready' && (
           <TouchableOpacity
-            style={[styles.btn, { backgroundColor: '#06b6d4' }]}
-            disabled={actionLoading}
+            style={[styles.btn, { backgroundColor: '#06b6d4', opacity: statusActionOrderId === order.id ? 0.65 : 1 }]}
+            disabled={actionLoading || statusActionOrderId === order.id}
             onPress={() => updateOrderStatus(order.id, 'served')}
           >
-            <Ionicons name="checkmark-done-outline" size={18} color="#fff" style={{ marginRight: 6 }} />
+            {statusActionOrderId === order.id ? (
+              <ActivityIndicator size="small" color="#fff" style={{ marginRight: 6 }} />
+            ) : (
+              <Ionicons name="checkmark-done-outline" size={18} color="#fff" style={{ marginRight: 6 }} />
+            )}
             <Text style={styles.btnText}>
               {isDeliveryOrderItem ? 'Hand Over to Rider' : willAutoCompleteOnServe(order) ? 'Serve & Auto-Complete' : 'Mark Served'}
             </Text>

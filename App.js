@@ -190,7 +190,8 @@ export default function App() {
           try {
             const { data: { user } } = await supabase.auth.getUser();
             if (user?.id && newToken) {
-              await supabase.from('profiles').update({ push_token: newToken }).eq('id', user.id);
+              const { registerForPushNotificationsAsync } = await import('./src/lib/notifications');
+              await registerForPushNotificationsAsync(user.id);
               console.log('[NotificationDiagnostics] Token auto-refreshed in database');
             }
           } catch (e) {
@@ -325,13 +326,7 @@ export default function App() {
               startAlarm('new_order', '🔔 New Order Arrived!', 'A new order needs attention.');
             }
 
-            // Waiter / Waiter Supervisor
-            if (roleNorm === 'waiter') {
-              if (!orderTableId || assignedTables.length === 0 || assignedTables.includes(orderTableId)) {
-                const { startAlarm } = await import('./src/lib/alarmManager');
-                startAlarm('new_order', '🔔 New Order for Your Table!', `Table order received.`);
-              }
-            }
+            // Waiters must NEVER ring on new food orders — only on Customer Call / Bill Request & Food Ready.
           })
           .on('postgres_changes', {
             event: 'INSERT', schema: 'public', table: 'customer_requests', filter: `restaurant_id=eq.${restId}`,

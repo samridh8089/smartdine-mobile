@@ -18,7 +18,7 @@ export default function LiveNotificationListener({ profile }) {
         .channel(`public:orders:${profile.restaurant_id}`)
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'orders', filter: `restaurant_id=eq.${profile.restaurant_id}` }, payload => {
           try {
-            if (profile.role === 'kitchen' || profile.role === 'waiter' || profile.role === 'owner') {
+            if (profile.role === 'kitchen' || profile.role === 'owner') {
               showNotification('New Order Received!');
             }
           } catch (_) {}

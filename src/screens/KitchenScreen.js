@@ -2,7 +2,7 @@ import { getFormattedOrderId, MOBILE_STATUS_RANK, shouldSkipDirectStatusFallback
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useUiLanguage } from '../lib/uiCopy';
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity,
+  AppState, View, Text, StyleSheet, ScrollView, TouchableOpacity,
   ActivityIndicator, RefreshControl, Platform,
   Alert, Modal, TextInput, Animated, Vibration, FlatList,
 } from 'react-native';
@@ -367,9 +367,15 @@ export default function KitchenScreen({ route }) {
       });
 
     const timer = setInterval(loadOrders, 30000);
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        loadOrders();
+      }
+    });
 
     return () => {
       if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
+      appStateSub?.remove?.();
       clearInterval(timer);
       supabase.removeChannel(channel);
       stopAllAlarms();
@@ -388,6 +394,7 @@ export default function KitchenScreen({ route }) {
     }
 
     inFlightBatchIdsRef.current.add(targetId);
+    setActionLoading(prev => ({ ...prev, [targetId]: true }));
     stopAlarm('new_order');
     Vibration.cancel();
 
@@ -483,6 +490,7 @@ export default function KitchenScreen({ route }) {
             skipDirectFallback = true;
             optimisticBatches.current.delete(targetId);
             console.log('[KitchenScreen] Authoritative 4xx status response; resyncing:', res.status, apiRes?.code || apiRes?.error);
+            Alert.alert('Status Not Updated', apiRes?.message || apiRes?.error || `Server rejected status update (${res.status}). Refreshing...`);
             scheduleLoadOrders();
           }
         } catch (apiErr) {
@@ -513,6 +521,11 @@ export default function KitchenScreen({ route }) {
         }
       } finally {
         inFlightBatchIdsRef.current.delete(targetId);
+        setActionLoading(prev => {
+          const next = { ...prev };
+          delete next[targetId];
+          return next;
+        });
       }
     })();
   };

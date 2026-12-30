@@ -3,6 +3,7 @@ import { useUiLanguage } from '../lib/uiCopy';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
   ActivityIndicator, RefreshControl, Platform, Vibration, Alert,
+  Modal, TextInput, KeyboardAvoidingView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -19,6 +20,7 @@ import { formatCustomerRequestDisplay } from '../lib/orderUtils';
 import { getAssignedTableIdsForWaiter, fetchTableAssignments } from '../lib/tableAssignments';
 
 const PENDING_CALLS_STORAGE_KEY = '@smartdine_waiter_pending_calls';
+const WAITER_DONE_NOTE_PRESETS = ['Served water', 'Delivered cutlery', 'Bill brought', 'Cleared table', 'Guest assisted'];
 
 export default function WaiterCallsScreen({ route }) {
   const { t } = useUiLanguage();
@@ -60,6 +62,9 @@ export default function WaiterCallsScreen({ route }) {
   const [actionLoading, setActionLoading] = useState({});
   const [isOffline, setIsOffline] = useState(false);
   const [pendingQueue, setPendingQueue] = useState([]);
+  const [resolveTargetCall, setResolveTargetCall] = useState(null);
+  const [resolveNote, setResolveNote] = useState('');
+  const [resolveSubmitting, setResolveSubmitting] = useState(false);
 
   const knownCallIds = useRef(new Set());
   const isInitialLoadDone = useRef(false);
@@ -182,6 +187,7 @@ export default function WaiterCallsScreen({ route }) {
             requestId: item.callId,
             action: item.status === 'accepted' ? 'accept' : 'complete',
             waiterName: profile?.full_name || 'Waiter',
+            ...(item.resolutionNote ? { resolutionNote: item.resolutionNote } : {}),
           }),
         });
         if (!res.ok) throw new Error('Retry failed');
@@ -244,12 +250,13 @@ export default function WaiterCallsScreen({ route }) {
     };
   }, [restaurantId, loadCalls]);
 
-  async function updateCallStatus(callId, targetStatus) {
+  async function updateCallStatus(callId, targetStatus, resolutionNote = '') {
     // Instantly stop alarm & vibration
     stopAlarm('waiter_call');
     Vibration.cancel();
 
     const waiterName = profile?.full_name || 'Waiter';
+    const cleanNote = typeof resolutionNote === 'string' ? resolutionNote.trim().slice(0, 200) : '';
     // Optimistic UI update immediately
     setCalls(prev =>
       prev.map(c =>
@@ -258,6 +265,7 @@ export default function WaiterCallsScreen({ route }) {
               ...c,
               status: targetStatus,
               ...(targetStatus === 'accepted' ? { accepted_by: waiterName } : {}),
+              ...(targetStatus === 'completed' && cleanNote ? { resolution_note: cleanNote, resolved_by: waiterName } : {}),
             }
           : c
       )
@@ -271,6 +279,7 @@ export default function WaiterCallsScreen({ route }) {
           requestId: callId,
           action: targetStatus === 'accepted' ? 'accept' : 'complete',
           waiterName,
+          ...(targetStatus === 'completed' && cleanNote ? { resolutionNote: cleanNote } : {}),
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -286,6 +295,7 @@ export default function WaiterCallsScreen({ route }) {
         type: 'update_call',
         callId,
         status: targetStatus,
+        ...(cleanNote ? { resolutionNote: cleanNote } : {}),
         timestamp: Date.now(),
       };
       await savePendingQueue([...pendingQueue, actionItem]);
@@ -294,7 +304,21 @@ export default function WaiterCallsScreen({ route }) {
     }
   }
 
-  const resolveCall = (callId) => updateCallStatus(callId, 'completed');
+  const openResolveModal = (callItem) => {
+    setResolveNote('');
+    setResolveTargetCall(callItem);
+  };
+  const confirmResolveCall = async () => {
+    if (!resolveTargetCall || resolveSubmitting) return;
+    setResolveSubmitting(true);
+    try {
+      await updateCallStatus(resolveTargetCall.id, 'completed', resolveNote);
+      setResolveTargetCall(null);
+      setResolveNote('');
+    } finally {
+      setResolveSubmitting(false);
+    }
+  };
   const acceptCall = (callId) => updateCallStatus(callId, 'accepted');
 
   const pendingCount = calls.filter(c => c.status === 'pending').length;
@@ -333,6 +357,9 @@ export default function WaiterCallsScreen({ route }) {
             </Text>
 
             <Text style={styles.timeAgo}>{timeAgo(item.created_at)}</Text>
+            {item.resolution_note ? (
+              <Text style={styles.resolutionNoteText}>Note: {item.resolution_note}</Text>
+            ) : null}
           </View>
         </View>
 
@@ -359,7 +386,7 @@ export default function WaiterCallsScreen({ route }) {
             <TouchableOpacity
               style={[styles.actionBtn, { backgroundColor: COLORS.primary, flex: 1 }]}
               disabled={isBusy}
-              onPress={() => resolveCall(item.id)}
+              onPress={() => openResolveModal(item)}
             >
               {isBusy ? (
                 <ActivityIndicator size="small" color="#fff" />
@@ -499,6 +526,71 @@ export default function WaiterCallsScreen({ route }) {
           }
         />
       )}
+
+      {/* Optional Waiter Note Modal before Mark Done */}
+      <Modal
+        visible={Boolean(resolveTargetCall)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => { if (!resolveSubmitting) setResolveTargetCall(null); }}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Mark Call Done</Text>
+            <Text style={styles.modalSub}>
+              Optional note for {resolveTargetCall ? formatCustomerRequestDisplay(resolveTargetCall).cleanTableName : 'this table'}:
+            </Text>
+
+            <View style={styles.presetWrap}>
+              {WAITER_DONE_NOTE_PRESETS.map((preset) => (
+                <TouchableOpacity
+                  key={preset}
+                  style={[styles.presetChip, resolveNote === preset && styles.presetChipActive]}
+                  onPress={() => setResolveNote(preset)}
+                >
+                  <Text style={[styles.presetChipText, resolveNote === preset && styles.presetChipTextActive]}>
+                    {preset}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <TextInput
+              style={styles.noteInput}
+              multiline
+              maxLength={200}
+              value={resolveNote}
+              onChangeText={setResolveNote}
+              placeholder="Write optional note (e.g. Sent extra napkins)..."
+              placeholderTextColor="#94a3b8"
+            />
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.modalCancelBtn}
+                disabled={resolveSubmitting}
+                onPress={() => setResolveTargetCall(null)}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalDoneBtn, resolveSubmitting && { opacity: 0.6 }]}
+                disabled={resolveSubmitting}
+                onPress={confirmResolveCall}
+              >
+                {resolveSubmitting ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <Text style={styles.modalDoneText}>Confirm Done</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -594,6 +686,22 @@ const styles = StyleSheet.create({
   tableName: { fontSize: 17, fontWeight: '700', color: '#0f172a' },
   requestTypeText: { fontSize: 13, color: '#475569', marginVertical: 2 },
   timeAgo: { fontSize: 12, color: '#94a3b8' },
+  resolutionNoteText: { fontSize: 12, color: '#334155', fontWeight: '600', marginTop: 4 },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'center', padding: 20 },
+  modalCard: { backgroundColor: '#ffffff', borderRadius: 16, padding: 18 },
+  modalTitle: { fontSize: 17, fontWeight: '700', color: '#0f172a' },
+  modalSub: { fontSize: 12, color: '#64748b', marginTop: 4, marginBottom: 12 },
+  presetWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 },
+  presetChip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: '#f1f5f9', borderWidth: 1, borderColor: '#e2e8f0' },
+  presetChipActive: { backgroundColor: '#0f172a', borderColor: '#0f172a' },
+  presetChipText: { fontSize: 11, fontWeight: '600', color: '#334155' },
+  presetChipTextActive: { color: '#ffffff' },
+  noteInput: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, padding: 10, minHeight: 64, fontSize: 13, color: '#0f172a', textAlignVertical: 'top', marginBottom: 14 },
+  modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
+  modalCancelBtn: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10, backgroundColor: '#f1f5f9' },
+  modalCancelText: { fontSize: 13, fontWeight: '600', color: '#334155' },
+  modalDoneBtn: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 10, backgroundColor: COLORS.primary, minWidth: 110, alignItems: 'center' },
+  modalDoneText: { fontSize: 13, fontWeight: '700', color: '#ffffff' },
   actionRow: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center' },
   actionBtn: {
     paddingHorizontal: 16,

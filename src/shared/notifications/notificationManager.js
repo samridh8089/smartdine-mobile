@@ -56,6 +56,7 @@ export async function setupNotificationChannel() {
       sound: 'order_tune',
       enableVibrate: true,
       showBadge: true,
+      bypassDnd: true,
       lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
       audioAttributes: {
         usage: Notifications.AndroidAudioUsage.NOTIFICATION_RINGTONE,
@@ -64,13 +65,17 @@ export async function setupNotificationChannel() {
     };
 
     const channels = [
+      { id: 'cleverops_orders', name: 'CleverOps Orders' },
       { id: 'smartdine_kitchen', name: 'CleverOps Kitchen Orders' },
       { id: 'smartdine_kitchen_v2', name: 'CleverOps Kitchen Orders v2' },
+      { id: 'smartdine_kitchen_v3', name: 'CleverOps Kitchen Orders v3' },
       { id: 'smartdine_waiter', name: 'CleverOps Waiter Calls' },
       { id: 'smartdine_waiter_v2', name: 'CleverOps Waiter Calls v2' },
+      { id: 'smartdine_waiter_v3', name: 'CleverOps Waiter Calls v3' },
       { id: 'smartdine_owner', name: 'CleverOps Owner Alerts' },
       { id: 'smartdine_owner_v2', name: 'CleverOps Owner Alerts v2' },
-      { id: CONFIG.NOTIFICATION_CHANNEL_ID || 'smartdine-urgent-v3', name: CONFIG.NOTIFICATION_CHANNEL_NAME || 'CleverOps Staff Alerts' },
+      { id: 'smartdine_owner_v3', name: 'CleverOps Owner Alerts v3' },
+      { id: CONFIG.NOTIFICATION_CHANNEL_ID || 'smartdine_owner_v3', name: CONFIG.NOTIFICATION_CHANNEL_NAME || 'CleverOps Staff Alerts' },
       { id: 'smartdine-urgent-channel', name: 'CleverOps Urgent Channel' },
     ];
 
@@ -213,15 +218,16 @@ export async function unregisterPushToken(userId) {
 
 export async function sendLocalNotification(title, body, channelId = CONFIG.NOTIFICATION_CHANNEL_ID) {
   try {
+    const resolvedChannel = channelId || CONFIG.NOTIFICATION_CHANNEL_ID || 'smartdine_owner_v3';
     await Notifications.scheduleNotificationAsync({
       content: {
         title,
         body,
         sound: 'order_tune',
         priority: Notifications.AndroidNotificationPriority.MAX,
-        data: { timestamp: Date.now() },
+        data: { timestamp: Date.now(), channelId: resolvedChannel },
       },
-      trigger: null,
+      trigger: Platform.OS === 'android' ? { channelId: resolvedChannel } : null,
     });
     notificationDiagnostics.lastAlertTimestamp = new Date().toLocaleTimeString();
   } catch (e) {
