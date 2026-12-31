@@ -289,6 +289,8 @@ export default function WaiterCallsScreen({ route }) {
           : c
       )
     );
+    if (targetStatus === 'accepted') setTabFilter('accepted');
+    if (targetStatus === 'completed') setTabFilter('completed');
     setActionLoading(p => ({ ...p, [callId]: true }));
     try {
       const res = await fetchWithAuth('/api/staff/customer-requests', {
