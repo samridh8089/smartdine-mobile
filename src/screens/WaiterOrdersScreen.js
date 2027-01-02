@@ -154,7 +154,7 @@ export default function WaiterOrdersScreen({ route }) {
         .from('orders')
         .select('*, order_items(*)')
         .eq('restaurant_id', restaurantId)
-        .in('status', ['ready', 'served'])
+        .in('status', ['new', 'accepted', 'preparing', 'ready', 'served'])
         .order('created_at', { ascending: false })
         .limit(150);
 
@@ -171,9 +171,16 @@ export default function WaiterOrdersScreen({ route }) {
       setIsOffline(false);
       let allOrders = mergeOptimisticOrders(data || [], optimisticOrderUpdates.current, 15000, ordersRef.current);
       const currentAssignedIds = assignedTableIdsRef.current || [];
-      if (profile?.role === 'waiter' && currentAssignedIds.length > 0) {
-        allOrders = allOrders.filter(o => !o.table_id || currentAssignedIds.includes(o.table_id));
-      }
+      const myUid = String(profile?.id || '').trim();
+      allOrders = allOrders.filter(o => {
+        const byMatch = myUid && String(o?.takeaway_notes || '').match(/PUNCHED_BY_ID:\s*([^|\[]+)/i);
+        if (byMatch && byMatch[1].trim() === myUid) return true;
+        if (!['ready', 'served'].includes(o.status)) return false;
+        if (profile?.role === 'waiter' && currentAssignedIds.length > 0) {
+          return !o.table_id || currentAssignedIds.includes(o.table_id);
+        }
+        return true;
+      });
       ordersRef.current = allOrders;
       setOrders(allOrders);
       mobileCache.set(`waiter_orders_${restaurantId}`, allOrders);
@@ -211,7 +218,7 @@ export default function WaiterOrdersScreen({ route }) {
         setTimeout(() => loadOrders(), 120);
       }
     }
-  }, [restaurantId, profile?.role]);
+  }, [restaurantId, profile?.role, profile?.id]);
 
   const scheduleLoadOrders = useCallback(() => {
     if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
@@ -438,10 +445,15 @@ export default function WaiterOrdersScreen({ route }) {
                   </>
                 )}
               </TouchableOpacity>
-            ) : (
+            ) : item.status === 'served' ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                 <Ionicons name="checkmark-circle" size={16} color="#16a34a" />
                 <Text style={{ fontSize: 12, fontWeight: '700', color: '#15803d' }}>Served</Text>
+              </View>
+            ) : (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#f1f5f9', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 }}>
+                <Ionicons name="time-outline" size={14} color="#475569" />
+                <Text style={{ fontSize: 11, fontWeight: '700', color: '#475569' }}>{getStatusLabel(item.status)}</Text>
               </View>
             )}
           </View>
