@@ -918,6 +918,10 @@ export default function OrdersScreen({ route }) {
   const toggleOrderUrgent = async (order, nextUrgent, alsoAccept = false) => {
     if (!order?.id || inFlightOrderActionsRef.current.has(`${order.id}:urgent`)) return;
     inFlightOrderActionsRef.current.add(`${order.id}:urgent`);
+    if (alsoAccept && order.status === 'new') {
+      stopAlarm('new_order');
+      Vibration.cancel();
+    }
     const prevUrgent = Boolean(order.is_urgent);
     const prevUrgentAt = order.urgent_at || null;
     const prevUrgentBy = order.urgent_by || null;
@@ -979,6 +983,10 @@ export default function OrdersScreen({ route }) {
 
     inFlightOrderActionsRef.current.add(orderId);
     setStatusActionOrderId(orderId);
+    if (newStatus === 'accepted' || newStatus === 'cancelled') {
+      stopAlarm('new_order');
+      Vibration.cancel();
+    }
     // 1. Instant Optimistic UI Update (0ms perceived latency for staff / owner)
     const optimisticTargetStatus =
       newStatus === 'served' && willAutoCompleteOnServe(currentOrder)

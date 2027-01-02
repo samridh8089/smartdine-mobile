@@ -329,6 +329,15 @@ export default function App() {
             // Waiters must NEVER ring on new food orders — only on Customer Call / Bill Request & Food Ready.
           })
           .on('postgres_changes', {
+            event: 'UPDATE', schema: 'public', table: 'orders', filter: `restaurant_id=eq.${restId}`,
+          }, async (payload) => {
+            const nextStatus = String(payload?.new?.status || '').toLowerCase();
+            if (nextStatus === 'accepted' || nextStatus === 'cancelled') {
+              const { stopAlarm } = await import('./src/lib/alarmManager');
+              stopAlarm('new_order');
+            }
+          })
+          .on('postgres_changes', {
             event: 'INSERT', schema: 'public', table: 'customer_requests', filter: `restaurant_id=eq.${restId}`,
           }, async (payload) => {
             console.log('[App Global] New customer request inserted:', payload.new?.id);
@@ -343,6 +352,15 @@ export default function App() {
             if (isAllowedWaiter || isManagerOrOwner || isWaiterSupervisor) {
               const { startAlarm } = await import('./src/lib/alarmManager');
               startAlarm('waiter_call', '🔔 Customer Call', 'A customer at a table needs assistance');
+            }
+          })
+          .on('postgres_changes', {
+            event: 'UPDATE', schema: 'public', table: 'customer_requests', filter: `restaurant_id=eq.${restId}`,
+          }, async (payload) => {
+            const nextStatus = String(payload?.new?.status || '').toLowerCase();
+            if (nextStatus === 'accepted' || nextStatus === 'completed') {
+              const { stopAlarm } = await import('./src/lib/alarmManager');
+              stopAlarm('waiter_call');
             }
           })
           .on('postgres_changes', {

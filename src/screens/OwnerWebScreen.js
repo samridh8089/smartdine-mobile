@@ -16,6 +16,7 @@ import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../lib/supabase';
+import { stopAlarm, stopAllAlarms } from '../lib/alarmManager';
 
 const DASHBOARD_URL = 'https://www.cleverops.in/dashboard';
 const WEBVIEW_SOURCE = { uri: DASHBOARD_URL };
@@ -66,12 +67,16 @@ export default function OwnerWebScreen({ navigation, route }) {
     };
 
     const backHandler = BackHandler.addEventListener('hardwareBackPress', onBackPress);
-    return () => backHandler.remove();
+    return () => {
+      backHandler.remove();
+      stopAllAlarms();
+    };
   }, []);
 
   // Clean sign-out and return to Login without splash flicker
   const handleSignOutAndReset = async () => {
     try {
+      stopAllAlarms();
       await AsyncStorage.removeItem('@smartdine_auth_profile').catch(() => {});
       await supabase.auth.signOut().catch(() => {});
       navigation.reset({ index: 0, routes: [{ name: 'Login', params: { skipSplash: true } }] });
@@ -104,6 +109,12 @@ export default function OwnerWebScreen({ navigation, route }) {
       const data = JSON.parse(event.nativeEvent.data);
       if (data?.type === 'SIGN_OUT') {
         await handleSignOutAndReset();
+      } else if (data?.type === 'STOP_ALARM') {
+        if (data.alarmType) {
+          stopAlarm(String(data.alarmType));
+        } else {
+          stopAllAlarms();
+        }
       } else if (data?.type === 'PRINT_THERMAL') {
         try {
           const escposBase64 = String(data.escposBase64 || '').trim();
